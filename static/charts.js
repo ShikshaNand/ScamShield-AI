@@ -303,9 +303,142 @@
     container.appendChild(svg);
   }
 
+  function colorForScore(val) {
+    if (val >= 75) return "var(--tier-critical)";
+    if (val >= 50) return "var(--tier-high-risk)";
+    if (val >= 25) return "var(--tier-caution)";
+    if (val > 0) return "var(--accent)";
+    return "var(--tier-safe)";
+  }
+
+  /**
+   * Render custom SVG horizontal bar chart for hybrid score breakdown.
+   */
+  function renderScoreBreakdown(container, scoreBreakdown) {
+    if (!container) return;
+    container.replaceChildren();
+
+    const data = scoreBreakdown && typeof scoreBreakdown === "object" ? scoreBreakdown : {};
+    const rows = [
+      { key: "ml_score", label: "ML Classifier", isProtective: false },
+      { key: "url_score", label: "URL Forensics", isProtective: false },
+      { key: "email_score", label: "Email & BEC", isProtective: false },
+      { key: "messaging_score", label: "SMS / WhatsApp", isProtective: false },
+      { key: "social_score", label: "Social Eng.", isProtective: false },
+      { key: "protective_adjustment", label: "Protective Relief", isProtective: true }
+    ];
+
+    const width = 620;
+    const rowHeight = 30;
+    const topPad = 14;
+    const height = topPad + rows.length * rowHeight + 14;
+    const labelX = 128;
+    const barX = 142;
+    const barMaxW = 398;
+    const valX = 556;
+
+    const svg = createSvgElement("svg", {
+      viewBox: "0 0 " + width + " " + height,
+      width: "100%",
+      height: String(height),
+      role: "img",
+      "aria-label": "Hybrid risk signal score breakdown chart"
+    });
+
+    // Vertical reference ticks at 0, 25, 50, 75, 100
+    [0, 25, 50, 75, 100].forEach(function (tick) {
+      const tx = barX + (tick / 100) * barMaxW;
+      svg.appendChild(
+        createSvgElement("line", {
+          x1: tx.toFixed(1),
+          y1: String(topPad - 4),
+          x2: tx.toFixed(1),
+          y2: String(height - 16),
+          stroke: "var(--chart-grid)",
+          "stroke-width": "1",
+          "stroke-dasharray": tick === 0 || tick === 100 ? "none" : "3 3"
+        })
+      );
+    });
+
+    rows.forEach(function (row, idx) {
+      const y = topPad + idx * rowHeight;
+      const raw = Number(data[row.key] || 0);
+      const safeRaw = Number.isFinite(raw) ? Math.round(raw) : 0;
+
+      const labelEl = createSvgElement("text", {
+        x: String(labelX),
+        y: String(y + 15),
+        "text-anchor": "end",
+        "font-family": "var(--font-sans)",
+        "font-size": "12",
+        "font-weight": "600",
+        fill: "var(--chart-label)"
+      });
+      labelEl.textContent = row.label;
+      svg.appendChild(labelEl);
+
+      // Track
+      svg.appendChild(
+        createSvgElement("rect", {
+          x: String(barX),
+          y: String(y + 4),
+          width: String(barMaxW),
+          height: "14",
+          rx: "7",
+          fill: "var(--chart-track)"
+        })
+      );
+
+      let barWidth = 0;
+      let fill = "var(--accent)";
+      let displayText = "0";
+
+      if (row.isProtective) {
+        const mag = Math.min(100, Math.abs(Math.min(0, safeRaw)));
+        barWidth = (mag / 100) * barMaxW;
+        fill = "var(--tier-safe)";
+        displayText = safeRaw < 0 ? String(safeRaw) : "0";
+      } else {
+        const clamped = clampNumber(safeRaw, 0, 100);
+        barWidth = (clamped / 100) * barMaxW;
+        fill = colorForScore(clamped);
+        displayText = String(clamped) + "/100";
+      }
+
+      if (barWidth > 0) {
+        svg.appendChild(
+          createSvgElement("rect", {
+            x: String(barX),
+            y: String(y + 4),
+            width: Math.max(6, barWidth).toFixed(1),
+            height: "14",
+            rx: "7",
+            fill: fill
+          })
+        );
+      }
+
+      const valEl = createSvgElement("text", {
+        x: String(valX),
+        y: String(y + 15),
+        "text-anchor": "start",
+        "font-family": "var(--font-mono)",
+        "font-size": "12",
+        "font-weight": "700",
+        fill: row.isProtective && safeRaw < 0 ? "var(--tier-safe)" : "var(--text-primary)"
+      });
+      valEl.textContent = displayText;
+      svg.appendChild(valEl);
+    });
+
+    container.appendChild(svg);
+  }
+
   global.ScamShieldCharts = {
     renderRiskGauge: renderRiskGauge,
     renderTacticsRadar: renderTacticsRadar,
+    renderScoreBreakdown: renderScoreBreakdown,
     TACTIC_AXES: TACTIC_AXES
   };
 })(window);

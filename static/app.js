@@ -1,7 +1,8 @@
 /* ==========================================================================
-   ScamShield AI — Frontend Application Controller
-   Pure vanilla ES6 JS; strictly escapes all dynamic content & never renders
-   scanned URLs as clickable links.
+   ScamShield AI v2.0 — Frontend Application Controller
+   Pure vanilla ES6 JS; strictly escapes all dynamic content, never renders
+   scanned URLs or UPI IDs as clickable links, and stores LLM keys only in
+   sessionStorage.
    ========================================================================== */
 
 (function () {
@@ -13,21 +14,40 @@
   const MAX_HISTORY_ITEMS = 20;
 
   const CHANNEL_PLACEHOLDERS = {
-    auto: "Paste a suspicious SMS, WhatsApp/Telegram message, raw RFC-822 email headers & body, fake job/giveaway offer, or website link...",
-    message: "Paste suspicious SMS, iMessage, WhatsApp, or Telegram text message...",
+    auto: "Paste any SMS, WhatsApp message/export, raw RFC-822 email headers & body, fake job/giveaway offer, or website URL...",
+    sms: "Paste SMS text here (e.g. electricity disconnection alert, bank KYC block, parcel delivery fee, or TRAI DLT alert)...",
+    whatsapp: "Paste a WhatsApp message or multi-line exported chat ([DD/MM/YY, HH:MM] Sender: message)...",
     url: "Paste a suspicious link or website domain (e.g., https://paypa1-verify.top/login) — analyzed inertly without visiting...",
     email: "Paste full email body and optional raw RFC-822 headers (From, Reply-To, Authentication-Results: spf=fail; dmarc=fail)...",
-    offer: "Paste suspicious lottery win, crypto airdrop, remote job task offer, or grant prize notice...",
-    social: "Paste suspicious tech-support / AnyDesk / IRS / romance / bank impersonation conversation..."
+    offer: "Paste suspicious lottery win, crypto airdrop, YouTube/review prepaid task offer, or grant prize notice...",
+    social: "Paste suspicious Digital Arrest video call script, tech-support AnyDesk/OTP vishing, or impersonation chat..."
+  };
+
+  const CHANNEL_HELPERS = {
+    sms: "Tip: Real banks/services use DLT headers like AX-HDFCBK-S, never 10-digit mobile numbers.",
+    whatsapp: "Paste a message or multi-line exported WhatsApp chat. Never enter a UPI PIN to receive money or install .apk files.",
+    url: "Links are inspected purely as inert text for homoglyphs, subdomains, risky TLDs, and brand impersonation.",
+    email: "Include raw RFC-822 headers (From, Reply-To, Authentication-Results) or fill the metadata fields below."
   };
 
   const CHANNEL_LABELS = {
     auto: "Auto-Detect",
-    message: "Phishing Message",
+    sms: "SMS / Text",
+    whatsapp: "WhatsApp",
+    message: "Messaging",
     url: "Website / URL",
-    email: "Suspicious Email",
+    email: "Email",
     offer: "Fake Offer",
-    social: "Social Engineering"
+    social: "Call / Social"
+  };
+
+  const SENDER_TYPE_LABELS = {
+    dlt_header: "TRAI DLT Header",
+    shortcode: "Shortcode",
+    personal_mobile: "Personal Mobile Number",
+    international_number: "International Number",
+    alphanumeric: "Alphanumeric Sender",
+    unknown: "Unspecified"
   };
 
   const CATEGORY_FRIENDLY_LABELS = {
@@ -39,13 +59,31 @@
     legitimate: "Legitimate / Benign Content"
   };
 
-  const TACTIC_FULL_LABELS = {
-    urgency_pressure: "Urgency & Pressure",
-    authority_impersonation: "Authority Impersonation",
-    fear_coercion: "Fear & Coercion",
-    lure_greed: "Lure & Greed",
-    secrecy_isolation: "Secrecy & Isolation",
-    credential_payment_harvest: "Credential / Payment Harvest"
+  const TACTIC_METADATA = {
+    urgency_pressure: {
+      label: "Urgency & Pressure",
+      desc: "Artificial deadlines like 'within 2 hours' or 'tonight 9:30 PM' to stop careful verification."
+    },
+    authority_impersonation: {
+      label: "Authority Impersonation",
+      desc: "Posing as banks, Police, CBI, Customs, TRAI, IRS, or company executives."
+    },
+    fear_coercion: {
+      label: "Fear & Coercion",
+      desc: "Threats of arrest, account freeze, power disconnection, or legal prosecution."
+    },
+    lure_greed: {
+      label: "Lure & Greed",
+      desc: "Unclaimed refunds, lotteries, crypto airdrops, or high-pay daily task promises."
+    },
+    secrecy_isolation: {
+      label: "Secrecy & Isolation",
+      desc: "Pressuring victims not to hang up, tell family, or verify via official callbacks."
+    },
+    credential_payment_harvest: {
+      label: "Credential / Payment Harvest",
+      desc: "Asking for OTPs, UPI PINs, passwords, gift cards, wire transfers, or .apk installs."
+    }
   };
 
   const TIER_SHORT_LABELS = {
@@ -55,12 +93,18 @@
     critical: "CRITICAL"
   };
 
+  const RESULT_TAB_ORDER = ["summary", "forensics", "ai_psych", "recovery"];
+
   const state = {
     activeChannel: "auto",
     metadataExpanded: false,
     samples: [],
+    activeSampleFilter: "all",
     selectedSampleId: null,
     currentResult: null,
+    activeResultTab: "summary",
+    showAllSections: false,
+    activeFindingSeverity: "all",
     activeTriageTab: "viewed_only",
     checklistState: {},
     history: [],
@@ -74,12 +118,12 @@
     modelCardCache: null
   };
 
-  // Cached DOM References
   const dom = {};
 
   function cacheDom() {
     dom.healthStatusPill = document.getElementById("healthStatusPill");
     dom.healthStatusText = document.getElementById("healthStatusText");
+    dom.openGuideBtn = document.getElementById("openGuideBtn");
     dom.historyCountBadge = document.getElementById("historyCountBadge");
     dom.openHistoryBtn = document.getElementById("openHistoryBtn");
     dom.openModelCardBtn = document.getElementById("openModelCardBtn");
@@ -91,7 +135,11 @@
 
     dom.llmModeChip = document.getElementById("llmModeChip");
     dom.channelTabs = Array.from(document.querySelectorAll(".channel-tab"));
+    dom.channelHelperBanner = document.getElementById("channelHelperBanner");
+    dom.channelHelperText = document.getElementById("channelHelperText");
     dom.analyzeForm = document.getElementById("analyzeForm");
+    dom.senderFieldGroup = document.getElementById("senderFieldGroup");
+    dom.senderFieldLabel = document.getElementById("senderFieldLabel");
     dom.toggleMetadataBtn = document.getElementById("toggleMetadataBtn");
     dom.metadataFieldsGroup = document.getElementById("metadataFieldsGroup");
     dom.metadataFilledBadge = document.getElementById("metadataFilledBadge");
@@ -100,6 +148,7 @@
     dom.replyToInput = document.getElementById("replyToInput");
     dom.subjectInput = document.getElementById("subjectInput");
     dom.contentInput = document.getElementById("contentInput");
+    dom.pasteContentBtn = document.getElementById("pasteContentBtn");
     dom.charCountLabel = document.getElementById("charCountLabel");
     dom.analyzeErrorAlert = document.getElementById("analyzeErrorAlert");
     dom.analyzeErrorMessage = document.getElementById("analyzeErrorMessage");
@@ -109,6 +158,7 @@
     dom.clearFormBtn = document.getElementById("clearFormBtn");
 
     dom.sampleCountChip = document.getElementById("sampleCountChip");
+    dom.sampleFilterButtons = Array.from(document.querySelectorAll("[data-sample-filter]"));
     dom.sampleLibraryList = document.getElementById("sampleLibraryList");
     dom.sidebarHistoryList = document.getElementById("sidebarHistoryList");
     dom.clearHistorySidebarBtn = document.getElementById("clearHistorySidebarBtn");
@@ -121,9 +171,11 @@
     dom.confidencePill = document.getElementById("confidencePill");
     dom.detectedChannelPill = document.getElementById("detectedChannelPill");
     dom.primaryCategoryPill = document.getElementById("primaryCategoryPill");
+    dom.latencyPill = document.getElementById("latencyPill");
     dom.verdictLabelHeading = document.getElementById("verdictLabelHeading");
     dom.executiveSummaryText = document.getElementById("executiveSummaryText");
     dom.analysisTimestamp = document.getElementById("analysisTimestamp");
+    dom.toggleAllSectionsBtn = document.getElementById("toggleAllSectionsBtn");
     dom.copyReportBtn = document.getElementById("copyReportBtn");
     dom.copyReportBtnLabel = document.getElementById("copyReportBtnLabel");
 
@@ -132,17 +184,49 @@
     dom.llmSummaryText = document.getElementById("llmSummaryText");
     dom.llmNuanceList = document.getElementById("llmNuanceList");
 
+    dom.resultsTabBar = document.getElementById("resultsTabBar");
+    dom.resultsTabs = Array.from(document.querySelectorAll("[data-result-tab]"));
+    dom.resultPanels = Array.from(document.querySelectorAll("[data-result-panel]"));
+
+    // Tab 1: Summary & Guidance
+    dom.doNotActionsList = document.getElementById("doNotActionsList");
+    dom.safeNextStepsList = document.getElementById("safeNextStepsList");
     dom.whyRiskyList = document.getElementById("whyRiskyList");
     dom.protectiveSignalsCard = document.getElementById("protectiveSignalsCard");
     dom.protectiveSignalsList = document.getElementById("protectiveSignalsList");
 
     dom.xraySpanCountChip = document.getElementById("xraySpanCountChip");
+    dom.xrayMessageFrameHeader = document.getElementById("xrayMessageFrameHeader");
+    dom.xrayPlatformBadge = document.getElementById("xrayPlatformBadge");
+    dom.xraySenderText = document.getElementById("xraySenderText");
+    dom.xraySenderStatusBadge = document.getElementById("xraySenderStatusBadge");
+    dom.xrayForwardedBadge = document.getElementById("xrayForwardedBadge");
     dom.xrayContentBox = document.getElementById("xrayContentBox");
     dom.evidenceInspectorBar = document.getElementById("evidenceInspectorBar");
     dom.inspectorBadge = document.getElementById("inspectorBadge");
     dom.inspectorLabel = document.getElementById("inspectorLabel");
     dom.inspectorReason = document.getElementById("inspectorReason");
 
+    dom.knowledgeCardsSection = document.getElementById("knowledgeCardsSection");
+    dom.knowledgeCardsGrid = document.getElementById("knowledgeCardsGrid");
+    dom.openGuideFromCardsBtn = document.getElementById("openGuideFromCardsBtn");
+
+    // Tab 2: Deep Forensics
+    dom.messagingForensicsCard = document.getElementById("messagingForensicsCard");
+    dom.messagingSummaryPill = document.getElementById("messagingSummaryPill");
+    dom.messagingForensicsBody = document.getElementById("messagingForensicsBody");
+    dom.urlRiskSummaryChip = document.getElementById("urlRiskSummaryChip");
+    dom.emailRiskSummaryChip = document.getElementById("emailRiskSummaryChip");
+    dom.urlAnatomyBody = document.getElementById("urlAnatomyBody");
+    dom.emailAnatomyBody = document.getElementById("emailAnatomyBody");
+    dom.findingsFilterButtons = Array.from(document.querySelectorAll("[data-finding-sev]"));
+    dom.findingsCountChip = document.getElementById("findingsCountChip");
+    dom.findingsGrid = document.getElementById("findingsGrid");
+
+    // Tab 3: AI & Psychology
+    dom.breakdownProtectiveChip = document.getElementById("breakdownProtectiveChip");
+    dom.scoreBreakdownMount = document.getElementById("scoreBreakdownMount");
+    dom.scoreBreakdownNote = document.getElementById("scoreBreakdownNote");
     dom.tacticsRadarMount = document.getElementById("tacticsRadarMount");
     dom.tacticsNumericGrid = document.getElementById("tacticsNumericGrid");
     dom.mlModelNameChip = document.getElementById("mlModelNameChip");
@@ -154,22 +238,20 @@
     dom.topSafeTokensList = document.getElementById("topSafeTokensList");
     dom.categoryProbsList = document.getElementById("categoryProbsList");
 
-    dom.findingsCountChip = document.getElementById("findingsCountChip");
-    dom.findingsGrid = document.getElementById("findingsGrid");
-
-    dom.urlRiskSummaryChip = document.getElementById("urlRiskSummaryChip");
-    dom.emailRiskSummaryChip = document.getElementById("emailRiskSummaryChip");
-    dom.urlAnatomyBody = document.getElementById("urlAnatomyBody");
-    dom.emailAnatomyBody = document.getElementById("emailAnatomyBody");
-
-    dom.doNotActionsList = document.getElementById("doNotActionsList");
-    dom.safeNextStepsList = document.getElementById("safeNextStepsList");
+    // Tab 4: Recovery & Checklist
     dom.checklistProgressBadge = document.getElementById("checklistProgressBadge");
+    dom.checklistProgressFill = document.getElementById("checklistProgressFill");
     dom.verificationChecklistContainer = document.getElementById("verificationChecklistContainer");
     dom.triageTabs = Array.from(document.querySelectorAll(".triage-tab"));
     dom.triagePanelBody = document.getElementById("triagePanelBody");
+    dom.openHelplinesGuideBtn = document.getElementById("openHelplinesGuideBtn");
 
     // Modals
+    dom.safetyGuideModal = document.getElementById("safetyGuideModal");
+    dom.guideSearchInput = document.getElementById("guideSearchInput");
+    dom.guideTabsContainer = document.getElementById("guideTabsContainer");
+    dom.guideBodyContainer = document.getElementById("guideBodyContainer");
+
     dom.historyModal = document.getElementById("historyModal");
     dom.historyModalBody = document.getElementById("historyModalBody");
     dom.clearHistoryModalBtn = document.getElementById("clearHistoryModalBtn");
@@ -211,7 +293,15 @@
 
   function normalizeRiskClass(level) {
     const val = String(level || "low").toLowerCase();
-    if (val === "critical" || val === "high_risk" || val === "high" || val === "caution" || val === "medium" || val === "safe" || val === "low") {
+    if (
+      val === "critical" ||
+      val === "high_risk" ||
+      val === "high" ||
+      val === "caution" ||
+      val === "medium" ||
+      val === "safe" ||
+      val === "low"
+    ) {
       return val;
     }
     return "medium";
@@ -419,7 +509,7 @@
     dom.urlInput.value = req.url || "";
     dom.contentInput.value = req.content || "";
     updateCharCounter();
-    syncMetadataVisibility(Boolean(req.sender || req.reply_to || req.subject || req.url));
+    syncMetadataVisibility(Boolean(req.reply_to || req.subject || req.url));
     clearAnalyzeError();
     state.selectedSampleId = null;
     highlightSelectedSample();
@@ -438,7 +528,6 @@
       dom.clearHistorySidebarBtn.classList.add("hidden");
     }
 
-    // Sidebar preview (top 5)
     dom.sidebarHistoryList.replaceChildren();
     if (state.history.length === 0) {
       dom.sidebarHistoryList.appendChild(
@@ -463,7 +552,6 @@
       });
     }
 
-    // Modal full list
     dom.historyModalBody.replaceChildren();
     if (state.history.length === 0) {
       dom.historyModalBody.appendChild(
@@ -515,8 +603,31 @@
 
     dom.contentInput.placeholder = CHANNEL_PLACEHOLDERS[validChannel] || CHANNEL_PLACEHOLDERS.auto;
 
+    const helperMsg = CHANNEL_HELPERS[validChannel] || "";
+    if (helperMsg) {
+      dom.channelHelperText.textContent = helperMsg;
+      dom.channelHelperBanner.classList.remove("hidden");
+    } else {
+      dom.channelHelperText.textContent = "";
+      dom.channelHelperBanner.classList.add("hidden");
+    }
+
+    // Channel-aware sender label & placeholder
+    if (validChannel === "sms") {
+      dom.senderFieldLabel.textContent = "SMS Sender ID / Number";
+      dom.senderInput.placeholder = "e.g. AX-HDFCBK-S or +91 98204 55129";
+    } else if (validChannel === "whatsapp") {
+      dom.senderFieldLabel.textContent = "WhatsApp Sender / Phone";
+      dom.senderInput.placeholder = "e.g. +91 98204 55129 or +92 314 8821904";
+    } else {
+      dom.senderFieldLabel.textContent = "Sender / From";
+      dom.senderInput.placeholder = "CEO Support <ceo@gmail.com>";
+    }
+
     if (validChannel === "url" || validChannel === "email") {
       syncMetadataVisibility(true);
+    } else {
+      syncMetadataVisibility(state.metadataExpanded);
     }
   }
 
@@ -524,16 +635,24 @@
     if (typeof forceOpen === "boolean") {
       state.metadataExpanded = forceOpen;
     }
+
+    const showSenderForChannel =
+      state.activeChannel === "sms" ||
+      state.activeChannel === "whatsapp" ||
+      state.activeChannel === "email" ||
+      state.metadataExpanded ||
+      Boolean(dom.senderInput.value.trim());
+
+    dom.senderFieldGroup.classList.toggle("hidden", !showSenderForChannel);
     dom.metadataFieldsGroup.classList.toggle("hidden", !state.metadataExpanded);
     dom.toggleMetadataBtn.setAttribute("aria-expanded", state.metadataExpanded ? "true" : "false");
 
-    const hasMetadata = Boolean(
+    const hasExtraMetadata = Boolean(
       dom.urlInput.value.trim() ||
-      dom.senderInput.value.trim() ||
       dom.replyToInput.value.trim() ||
       dom.subjectInput.value.trim()
     );
-    dom.metadataFilledBadge.classList.toggle("hidden", !hasMetadata);
+    dom.metadataFilledBadge.classList.toggle("hidden", !hasExtraMetadata);
   }
 
   function updateCharCounter() {
@@ -569,6 +688,25 @@
     syncMetadataVisibility(state.activeChannel === "url" || state.activeChannel === "email");
     clearAnalyzeError();
     dom.contentInput.focus();
+  }
+
+  async function handleQuickPaste() {
+    clearAnalyzeError();
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const clip = await navigator.clipboard.readText();
+        if (clip) {
+          dom.contentInput.value = clip;
+          updateCharCounter();
+          dom.contentInput.focus();
+          return;
+        }
+      } catch (e) {
+        // Browser denied permission; fall back gracefully
+      }
+    }
+    dom.contentInput.focus();
+    showAnalyzeError("Clipboard read blocked by browser permissions — press Ctrl+V inside the box to paste.");
   }
 
   /* ------------------------------------------------------------------------
@@ -614,23 +752,47 @@
     });
   }
 
+  function matchesSampleFilter(sample, filterKey) {
+    if (filterKey === "all") return true;
+    if (filterKey === "sms") return sample.content_type === "sms";
+    if (filterKey === "whatsapp") return sample.content_type === "whatsapp";
+    if (filterKey === "web_email") {
+      return ["url", "email", "offer", "social"].includes(sample.content_type);
+    }
+    if (filterKey === "safe") return sample.expected_risk === "safe";
+    return true;
+  }
+
   function renderSamplesLibrary() {
     dom.sampleLibraryList.replaceChildren();
-    dom.sampleCountChip.textContent = String(state.samples.length) + " presets";
+    const filtered = state.samples.filter(function (s) {
+      return matchesSampleFilter(s, state.activeSampleFilter);
+    });
 
-    if (state.samples.length === 0) {
-      dom.sampleLibraryList.appendChild(createEl("p", "empty-muted", "No sample scenarios available."));
+    dom.sampleCountChip.textContent =
+      state.activeSampleFilter === "all"
+        ? String(state.samples.length) + " presets"
+        : String(filtered.length) + " of " + String(state.samples.length);
+
+    if (filtered.length === 0) {
+      dom.sampleLibraryList.appendChild(createEl("p", "empty-muted", "No scenarios match this filter."));
       return;
     }
 
-    state.samples.forEach(function (sample) {
+    filtered.forEach(function (sample) {
       const btn = createEl("button", "sample-chip");
       btn.type = "button";
       btn.setAttribute("data-sample-id", sample.id || "");
+      if (sample.id === state.selectedSampleId) {
+        btn.classList.add("is-selected");
+      }
 
       const main = createEl("div", "sample-chip-main");
       main.appendChild(createEl("span", "sample-chip-title", sample.title || "Sample Scenario"));
-      const metaText = (sample.badge || sample.content_type || "Sample") + " · " + (CHANNEL_LABELS[sample.content_type] || sample.content_type || "Auto");
+      const metaText =
+        (sample.badge || sample.content_type || "Sample") +
+        " · " +
+        (CHANNEL_LABELS[sample.content_type] || sample.content_type || "Auto");
       main.appendChild(createEl("span", "sample-chip-meta", metaText));
 
       const riskKey = normalizeRiskClass(sample.expected_risk);
@@ -653,7 +815,7 @@
         dom.urlInput.value = sample.url || "";
         dom.contentInput.value = sample.content || "";
         updateCharCounter();
-        syncMetadataVisibility(Boolean(sample.sender || sample.reply_to || sample.subject || sample.url));
+        syncMetadataVisibility(Boolean(sample.reply_to || sample.subject || sample.url));
         clearAnalyzeError();
         submitCurrentAnalysis();
       });
@@ -712,24 +874,75 @@
   }
 
   /* ------------------------------------------------------------------------
+     Progressive-Disclosure Result Tabs & View Toggle
+     ------------------------------------------------------------------------ */
+  function syncResultTabVisibility() {
+    const showAll = state.showAllSections;
+    dom.resultsTabBar.classList.toggle("hidden", showAll);
+    dom.toggleAllSectionsBtn.setAttribute("aria-pressed", showAll ? "true" : "false");
+    dom.toggleAllSectionsBtn.textContent = showAll ? "Tabbed View" : "Show All Sections";
+
+    dom.resultsTabs.forEach(function (tab) {
+      const key = tab.getAttribute("data-result-tab");
+      const active = key === state.activeResultTab;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", active ? "true" : "false");
+      tab.tabIndex = active ? 0 : -1;
+    });
+
+    dom.resultPanels.forEach(function (panel) {
+      const key = panel.getAttribute("data-result-panel");
+      const visible = showAll || key === state.activeResultTab;
+      panel.classList.toggle("hidden", !visible);
+    });
+  }
+
+  function setActiveResultTab(tabKey, moveFocus) {
+    if (!RESULT_TAB_ORDER.includes(tabKey)) return;
+    state.activeResultTab = tabKey;
+    syncResultTabVisibility();
+    if (moveFocus) {
+      const targetTab = dom.resultsTabs.find(function (t) {
+        return t.getAttribute("data-result-tab") === tabKey;
+      });
+      if (targetTab) targetTab.focus();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      Results Dashboard Rendering
      ------------------------------------------------------------------------ */
   function renderResultsDashboard(data) {
     state.currentResult = data;
     state.checklistState = {};
+    state.activeFindingSeverity = "all";
+    syncFindingFilterPills();
 
     dom.welcomeHeroState.classList.add("hidden");
     dom.resultsDashboard.classList.remove("hidden");
+    syncResultTabVisibility();
 
     renderVerdictBanner(data);
     renderLlmBanner(data.llm_analysis);
+
+    // Tab 1: Summary & Guidance
+    renderGuidanceActionPlan(data.guidance);
     renderDriversAndProtective(data.why_risky_bullets, data.protective_signals);
-    renderXRayHighlighter(data.analyzed_content, data.annotated_spans);
+    renderXRayHighlighter(data.analyzed_content, data.annotated_spans, data.messaging_analysis);
+    renderKnowledgeCards(data.knowledge_cards || (data.guidance && data.guidance.knowledge_cards));
+
+    // Tab 2: Deep Forensics
+    renderMessagingForensics(data.messaging_analysis);
+    renderAnatomyInspector(data.url_analysis, data.email_analysis);
+    renderFindings(data.findings);
+
+    // Tab 3: AI & Psychology
+    renderScoreBreakdownSection(data.score_breakdown);
     renderTacticsRadarSection(data.tactics_radar);
     renderMlInsights(data.ml_insights);
-    renderFindings(data.findings);
-    renderAnatomyInspector(data.url_analysis, data.email_analysis);
-    renderGuidanceSection(data.guidance);
+
+    // Tab 4: Recovery & Checklist
+    renderChecklistAndTriage(data.guidance);
   }
 
   function renderVerdictBanner(data) {
@@ -741,9 +954,29 @@
     }
 
     dom.verdictTierBadge.textContent = TIER_SHORT_LABELS[tier] || tier.toUpperCase();
+
+    const msgInfo = data.messaging_analysis && typeof data.messaging_analysis === "object" ? data.messaging_analysis : {};
+    const platform = msgInfo.detected_platform;
+    if (platform === "whatsapp" || platform === "sms") {
+      dom.detectedChannelPill.textContent = "Platform: " + (platform === "whatsapp" ? "WhatsApp" : "SMS");
+    } else {
+      dom.detectedChannelPill.textContent =
+        "Channel: " + (CHANNEL_LABELS[data.detected_channel] || data.detected_channel || "Auto");
+    }
+
+    dom.primaryCategoryPill.textContent =
+      "Category: " + (data.primary_category_label || data.primary_category || "Unknown");
     dom.confidencePill.textContent = "Confidence: " + String(data.confidence ?? 0) + "%";
-    dom.detectedChannelPill.textContent = "Channel: " + (CHANNEL_LABELS[data.detected_channel] || data.detected_channel || "Auto");
-    dom.primaryCategoryPill.textContent = "Category: " + (data.primary_category_label || data.primary_category || "Unknown");
+
+    if (data.latency_ms !== undefined && data.latency_ms !== null) {
+      const ms = Number(data.latency_ms);
+      const msLabel = Number.isFinite(ms) ? ms.toFixed(2) + " ms" : "-- ms";
+      dom.latencyPill.textContent = data.cached ? msLabel + " · Cached" : msLabel;
+      dom.latencyPill.classList.remove("hidden");
+    } else {
+      dom.latencyPill.classList.add("hidden");
+    }
+
     dom.verdictLabelHeading.textContent = data.verdict_label || "Analysis Complete";
     dom.executiveSummaryText.textContent = data.executive_summary || "";
     dom.analysisTimestamp.textContent = "Analyzed: " + formatTimestamp(data.timestamp);
@@ -766,6 +999,29 @@
     notes.forEach(function (note) {
       dom.llmNuanceList.appendChild(createEl("li", "", note));
     });
+  }
+
+  function renderGuidanceActionPlan(guidance) {
+    const g = guidance && typeof guidance === "object" ? guidance : {};
+    dom.doNotActionsList.replaceChildren();
+    const doNots = Array.isArray(g.do_not_actions) ? g.do_not_actions : [];
+    if (doNots.length === 0) {
+      dom.doNotActionsList.appendChild(createEl("li", "", "No urgent prohibitions flagged."));
+    } else {
+      doNots.forEach(function (item) {
+        dom.doNotActionsList.appendChild(createEl("li", "", item));
+      });
+    }
+
+    dom.safeNextStepsList.replaceChildren();
+    const nextSteps = Array.isArray(g.safe_next_steps) ? g.safe_next_steps : [];
+    if (nextSteps.length === 0) {
+      dom.safeNextStepsList.appendChild(createEl("li", "", "Continue standard digital hygiene."));
+    } else {
+      nextSteps.forEach(function (item) {
+        dom.safeNextStepsList.appendChild(createEl("li", "", item));
+      });
+    }
   }
 
   function renderDriversAndProtective(bullets, protectiveSignals) {
@@ -817,12 +1073,42 @@
     dom.inspectorReason.textContent = span.reason || "";
   }
 
-  function renderXRayHighlighter(analyzedContent, annotatedSpans) {
+  function renderXRayHighlighter(analyzedContent, annotatedSpans, messagingAnalysis) {
     dom.xrayContentBox.replaceChildren();
     const text = typeof analyzedContent === "string" ? analyzedContent : String(analyzedContent || "");
     const rawSpans = Array.isArray(annotatedSpans) ? annotatedSpans.slice() : [];
 
-    // Sort and validate strict non-overlapping offsets into `text`
+    // Authentic SMS / WhatsApp Framing Header
+    const msg = messagingAnalysis && typeof messagingAnalysis === "object" ? messagingAnalysis : {};
+    const platform = msg.detected_platform;
+    if (platform === "whatsapp" || platform === "sms") {
+      const profile = msg.sender_profile && typeof msg.sender_profile === "object" ? msg.sender_profile : {};
+      dom.xrayMessageFrameHeader.classList.remove("hidden");
+      dom.xrayPlatformBadge.className = "platform-badge platform-badge--" + platform;
+      dom.xrayPlatformBadge.textContent = platform === "whatsapp" ? "WhatsApp" : "SMS";
+      dom.xraySenderText.textContent = profile.raw_sender || "Unknown Sender";
+
+      if (profile.sender_spoof_suspected) {
+        dom.xraySenderStatusBadge.className = "chip chip-danger";
+        dom.xraySenderStatusBadge.textContent = "Spoof Suspected";
+        dom.xraySenderStatusBadge.classList.remove("hidden");
+      } else if (profile.dlt_category) {
+        dom.xraySenderStatusBadge.className = "chip chip-safe";
+        dom.xraySenderStatusBadge.textContent = "DLT: " + profile.dlt_category;
+        dom.xraySenderStatusBadge.classList.remove("hidden");
+      } else if (profile.country_code) {
+        dom.xraySenderStatusBadge.className = "chip chip-muted";
+        dom.xraySenderStatusBadge.textContent = "Origin " + profile.country_code;
+        dom.xraySenderStatusBadge.classList.remove("hidden");
+      } else {
+        dom.xraySenderStatusBadge.classList.add("hidden");
+      }
+
+      dom.xrayForwardedBadge.classList.toggle("hidden", !profile.forwarded_flag);
+    } else {
+      dom.xrayMessageFrameHeader.classList.add("hidden");
+    }
+
     rawSpans.sort(function (a, b) {
       return Number(a.start) - Number(b.start);
     });
@@ -880,9 +1166,7 @@
         updateEvidenceInspector(sp, spanBtn);
       });
 
-      if (!firstSpanBtn) {
-        firstSpanBtn = spanBtn;
-      }
+      if (!firstSpanBtn) firstSpanBtn = spanBtn;
       if (!prioritySpan || (sevWeight[sev] || 0) > (sevWeight[normalizeRiskClass(prioritySpan.severity)] || 0)) {
         prioritySpan = sp;
         priorityBtn = spanBtn;
@@ -900,6 +1184,338 @@
     updateEvidenceInspector(prioritySpan, priorityBtn || firstSpanBtn);
   }
 
+  function renderKnowledgeCards(cards) {
+    const list = Array.isArray(cards) ? cards : [];
+    dom.knowledgeCardsGrid.replaceChildren();
+
+    if (list.length === 0) {
+      dom.knowledgeCardsSection.classList.add("hidden");
+      return;
+    }
+
+    dom.knowledgeCardsSection.classList.remove("hidden");
+    list.forEach(function (card) {
+      const el = createEl("article", "knowledge-card");
+
+      const head = createEl("div", "knowledge-card-head");
+      head.appendChild(createEl("h4", "knowledge-card-title", card.title || "Scam Pattern"));
+      if (card.tag) {
+        head.appendChild(createEl("span", "chip chip-accent", card.tag));
+      }
+      el.appendChild(head);
+
+      if (card.how_it_works) {
+        const how = createEl("div", "knowledge-card-row");
+        how.appendChild(createEl("span", "knowledge-card-label", "How It Works"));
+        how.appendChild(document.createTextNode(card.how_it_works));
+        el.appendChild(how);
+      }
+
+      if (card.attacker_goal) {
+        const goal = createEl("div", "knowledge-card-row");
+        goal.appendChild(createEl("span", "knowledge-card-label", "Attacker Goal"));
+        goal.appendChild(document.createTextNode(card.attacker_goal));
+        el.appendChild(goal);
+      }
+
+      if (card.golden_rule) {
+        const rule = createEl("div", "knowledge-golden");
+        rule.appendChild(createEl("strong", "", "Golden Rule: "));
+        rule.appendChild(document.createTextNode(card.golden_rule));
+        el.appendChild(rule);
+      }
+
+      dom.knowledgeCardsGrid.appendChild(el);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Tab 2: Deep Forensics (Messaging + URL/Email + Severity Findings)
+     ------------------------------------------------------------------------ */
+  function renderMessagingForensics(messagingAnalysis) {
+    dom.messagingForensicsBody.replaceChildren();
+    const msg = messagingAnalysis && typeof messagingAnalysis === "object" ? messagingAnalysis : {};
+    const isMsg = Boolean(msg.is_messaging_like);
+    const platform = msg.detected_platform || "none";
+    const riskScore = Number(msg.messaging_risk_score || 0);
+    const profile = msg.sender_profile && typeof msg.sender_profile === "object" ? msg.sender_profile : {};
+    const archetypes = Array.isArray(msg.scam_archetypes) ? msg.scam_archetypes : [];
+
+    dom.messagingSummaryPill.textContent = isMsg
+      ? "Platform: " + platform.toUpperCase() + " (Risk " + riskScore + ")"
+      : "Platform: None";
+
+    if (!isMsg && !profile.raw_sender && archetypes.length === 0) {
+      dom.messagingForensicsBody.appendChild(
+        createEl("p", "empty-muted", "No SMS or WhatsApp messaging indicators were detected for this submission.")
+      );
+      return;
+    }
+
+    if (profile.sender_spoof_suspected) {
+      dom.messagingForensicsBody.appendChild(
+        createEl(
+          "div",
+          "email-warning-box",
+          "Sender Spoofing Suspected: Message claims institutional or authority status from a personal mobile, unknown, or international VoIP number."
+        )
+      );
+    }
+
+    const kvGrid = createEl("div", "messaging-kv-grid");
+    const items = [
+      ["Platform", platform ? platform.toUpperCase() : "NONE"],
+      ["Raw Sender", profile.raw_sender || "--"],
+      ["Sender Classification", SENDER_TYPE_LABELS[profile.sender_type] || profile.sender_type || "Unknown"],
+      ["DLT Category", profile.dlt_category || "--"],
+      ["Country Code", profile.country_code || "--"],
+      ["Chat Turns / Forwarded", String(profile.chat_message_count ?? 1) + (profile.forwarded_flag ? " · Forwarded Flagged" : "")]
+    ];
+
+    items.forEach(function ([label, val]) {
+      const tile = createEl("div", "messaging-kv-tile");
+      tile.appendChild(createEl("div", "messaging-kv-label", label));
+      tile.appendChild(createEl("div", "messaging-kv-val", val));
+      kvGrid.appendChild(tile);
+    });
+    dom.messagingForensicsBody.appendChild(kvGrid);
+
+    if (archetypes.length > 0) {
+      const archWrap = createEl("div");
+      archWrap.appendChild(createEl("h4", "mini-heading", "Detected Messaging Scam Archetypes"));
+      const row = createEl("div", "flag-pills-row");
+      archetypes.forEach(function (arch) {
+        row.appendChild(createEl("span", "risk-pill risk-pill--high_risk", arch));
+      });
+      archWrap.appendChild(row);
+      dom.messagingForensicsBody.appendChild(archWrap);
+    }
+
+    const upiHandles = Array.isArray(profile.upi_handles) ? profile.upi_handles : [];
+    const apkMentions = Array.isArray(profile.apk_mentions) ? profile.apk_mentions : [];
+    if (upiHandles.length > 0 || apkMentions.length > 0) {
+      const grid = createEl("div", "upi-apk-grid");
+
+      const upiBox = createEl("div", "upi-apk-box");
+      upiBox.appendChild(createEl("h4", "mini-heading", "Extracted UPI Handles (Inert Code Only)"));
+      if (upiHandles.length === 0) {
+        upiBox.appendChild(createEl("p", "empty-muted", "None detected"));
+      } else {
+        const row = createEl("div", "code-chip-row");
+        upiHandles.forEach(function (handle) {
+          row.appendChild(createEl("code", "inert-code-pill", handle));
+        });
+        upiBox.appendChild(row);
+      }
+      grid.appendChild(upiBox);
+
+      const apkBox = createEl("div", apkMentions.length > 0 ? "upi-apk-box apk-warning-box" : "upi-apk-box");
+      apkBox.appendChild(createEl("h4", "mini-heading", ".APK / Side-Load Package Alerts"));
+      if (apkMentions.length === 0) {
+        apkBox.appendChild(createEl("p", "empty-muted", "None detected"));
+      } else {
+        const row = createEl("div", "code-chip-row");
+        apkMentions.forEach(function (apk) {
+          row.appendChild(createEl("code", "inert-code-pill", apk));
+        });
+        apkBox.appendChild(row);
+      }
+      grid.appendChild(apkBox);
+
+      dom.messagingForensicsBody.appendChild(grid);
+    }
+  }
+
+  function renderAuthChip(label, rawVal) {
+    const val = String(rawVal || "unknown").toLowerCase();
+    let cls = "auth-chip";
+    if (val === "pass") cls += " auth-chip--pass";
+    else if (val === "fail" || val === "hardfail" || val === "permerror") cls += " auth-chip--fail";
+    else if (val === "softfail" || val === "none" || val === "missing" || val === "temperror") cls += " auth-chip--warn";
+    return createEl("span", cls, label + ": " + String(rawVal || "none"));
+  }
+
+  function renderAnatomyInspector(urlAnalysis, emailAnalysis) {
+    const urlData = urlAnalysis && typeof urlAnalysis === "object" ? urlAnalysis : {};
+    const urls = Array.isArray(urlData.urls) ? urlData.urls : [];
+    const urlCount = Number(urlData.url_count ?? urls.length);
+    const urlRisk = Number(urlData.url_risk_score ?? 0);
+    dom.urlRiskSummaryChip.textContent = "URLs: " + urlCount + " (Risk " + urlRisk + ")";
+
+    dom.urlAnatomyBody.replaceChildren();
+    if (urls.length === 0) {
+      dom.urlAnatomyBody.appendChild(createEl("p", "empty-muted", "No URLs detected in this submission."));
+    } else {
+      urls.forEach(function (u) {
+        const card = createEl("div", "url-card");
+        // CRITICAL SECURITY: Inert <code> only, NEVER clickable <a href>
+        card.appendChild(createEl("code", "url-code-line", u.url || u.domain || ""));
+
+        const metaRow = createEl("div", "url-meta-row");
+        const rLevel = normalizeRiskClass(u.risk_level);
+        metaRow.appendChild(createEl("span", "risk-pill risk-pill--" + rLevel, rLevel.toUpperCase() + " · " + String(u.risk_score ?? 0)));
+        if (u.domain) metaRow.appendChild(createEl("span", "chip chip-muted", "Domain: " + u.domain));
+        if (u.tld) metaRow.appendChild(createEl("span", "chip chip-muted", "TLD: " + u.tld));
+        if (u.scheme) metaRow.appendChild(createEl("span", "chip chip-muted", "Scheme: " + u.scheme));
+        if (u.impersonated_brand) {
+          metaRow.appendChild(createEl("span", "risk-pill risk-pill--critical", "Impersonates: " + u.impersonated_brand));
+        }
+        card.appendChild(metaRow);
+
+        const flags = Array.isArray(u.flags) ? u.flags : [];
+        if (flags.length > 0) {
+          const flagsRow = createEl("div", "flag-pills-row");
+          flags.forEach(function (flag) {
+            flagsRow.appendChild(createEl("span", "flag-pill", flag));
+          });
+          card.appendChild(flagsRow);
+        }
+
+        dom.urlAnatomyBody.appendChild(card);
+      });
+    }
+
+    const emailData = emailAnalysis && typeof emailAnalysis === "object" ? emailAnalysis : {};
+    const header = emailData.header_summary && typeof emailData.header_summary === "object" ? emailData.header_summary : {};
+    const isEmailLike = Boolean(emailData.is_email_like);
+    const emailRisk = Number(emailData.email_risk_score ?? 0);
+    dom.emailRiskSummaryChip.textContent = isEmailLike ? "Email Risk: " + emailRisk : "Email: Not Detected";
+
+    dom.emailAnatomyBody.replaceChildren();
+    if (!isEmailLike) {
+      dom.emailAnatomyBody.appendChild(
+        createEl("p", "empty-muted", "No email headers or sender metadata detected for this submission.")
+      );
+      return;
+    }
+
+    const authRow = createEl("div", "auth-chips-row");
+    authRow.appendChild(renderAuthChip("SPF", header.spf));
+    authRow.appendChild(renderAuthChip("DKIM", header.dkim));
+    authRow.appendChild(renderAuthChip("DMARC", header.dmarc));
+    dom.emailAnatomyBody.appendChild(authRow);
+
+    if (header.reply_to_mismatch) {
+      dom.emailAnatomyBody.appendChild(
+        createEl(
+          "div",
+          "email-warning-box",
+          "Reply-To Mismatch: Replies route to " +
+            (header.reply_to_domain || header.reply_to_email || "a different domain") +
+            " instead of " +
+            (header.from_domain || "sender domain")
+        )
+      );
+    }
+
+    if (header.display_name_spoof) {
+      dom.emailAnatomyBody.appendChild(
+        createEl(
+          "div",
+          "email-warning-box",
+          "Display-Name Spoofing Detected: Sender display name impersonates an official brand or executive on an unrelated domain."
+        )
+      );
+    }
+
+    const dangerousAttachments = Array.isArray(header.dangerous_attachments) ? header.dangerous_attachments : [];
+    if (dangerousAttachments.length > 0) {
+      dom.emailAnatomyBody.appendChild(
+        createEl("div", "email-warning-box", "Dangerous Attachment(s): " + dangerousAttachments.join(", "))
+      );
+    }
+
+    const kvGrid = createEl("div", "header-kv-grid");
+    const rows = [
+      ["From Raw", header.from_raw || header.from_email || "--"],
+      ["Display Name", header.from_display_name || "--"],
+      ["From Domain", header.from_domain || "--"],
+      ["Reply-To", header.reply_to_email || "--"],
+      ["Reply Domain", header.reply_to_domain || "--"],
+      ["Return-Path", header.return_path || "--"],
+      ["Subject", header.subject || "--"]
+    ];
+    rows.forEach(function ([label, value]) {
+      kvGrid.appendChild(createEl("span", "header-kv-label", label));
+      kvGrid.appendChild(createEl("span", "header-kv-val", value));
+    });
+    dom.emailAnatomyBody.appendChild(kvGrid);
+  }
+
+  function syncFindingFilterPills() {
+    dom.findingsFilterButtons.forEach(function (btn) {
+      btn.classList.toggle("is-active", btn.getAttribute("data-finding-sev") === state.activeFindingSeverity);
+    });
+  }
+
+  function renderFindings(findings) {
+    dom.findingsGrid.replaceChildren();
+    const allList = Array.isArray(findings) ? findings : [];
+    const sevFilter = state.activeFindingSeverity || "all";
+    const filtered = sevFilter === "all"
+      ? allList
+      : allList.filter(function (f) {
+          return String(f.severity || "").toLowerCase() === sevFilter;
+        });
+
+    dom.findingsCountChip.textContent =
+      sevFilter === "all"
+        ? String(allList.length) + (allList.length === 1 ? " finding" : " findings")
+        : String(filtered.length) + " of " + String(allList.length);
+
+    if (allList.length === 0) {
+      dom.findingsGrid.appendChild(
+        createEl("p", "empty-muted", "No malicious forensic findings detected across URL, messaging, header, or social checks.")
+      );
+      return;
+    }
+
+    if (filtered.length === 0) {
+      dom.findingsGrid.appendChild(
+        createEl("p", "empty-muted", "No findings match the '" + sevFilter.toUpperCase() + "' severity filter.")
+      );
+      return;
+    }
+
+    filtered.forEach(function (finding) {
+      const card = createEl("article", "finding-item");
+      const head = createEl("div", "finding-head");
+      head.appendChild(createEl("span", "finding-category", finding.category || "forensic"));
+
+      const sev = normalizeRiskClass(finding.severity);
+      head.appendChild(createEl("span", "risk-pill risk-pill--" + sev, sev.toUpperCase()));
+
+      card.appendChild(head);
+      card.appendChild(createEl("h4", "finding-title", finding.title || "Finding"));
+      card.appendChild(createEl("p", "finding-explanation", finding.explanation || ""));
+
+      if (finding.evidence) {
+        card.appendChild(createEl("code", "finding-evidence", finding.evidence));
+      }
+      dom.findingsGrid.appendChild(card);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Tab 3: AI & Psychology
+     ------------------------------------------------------------------------ */
+  function renderScoreBreakdownSection(scoreBreakdown) {
+    const sb = scoreBreakdown && typeof scoreBreakdown === "object" ? scoreBreakdown : {};
+    if (window.ScamShieldCharts && window.ScamShieldCharts.renderScoreBreakdown) {
+      window.ScamShieldCharts.renderScoreBreakdown(dom.scoreBreakdownMount, sb);
+    }
+    const adj = Number(sb.protective_adjustment || 0);
+    if (adj < 0) {
+      dom.breakdownProtectiveChip.className = "chip chip-safe";
+      dom.breakdownProtectiveChip.textContent = "Protective Relief: " + String(adj);
+    } else {
+      dom.breakdownProtectiveChip.className = "chip chip-muted";
+      dom.breakdownProtectiveChip.textContent = "Protective Relief: 0";
+    }
+    dom.scoreBreakdownNote.textContent =
+      "ScamShield fuses NLP classifier probability with deterministic URL, RFC-822 Email, SMS/WhatsApp, and 6-axis social-engineering scores (applying protective relief only when no malicious links or spoofs exist).";
+  }
+
   function renderTacticsRadarSection(tacticsRadar) {
     const data = tacticsRadar && typeof tacticsRadar === "object" ? tacticsRadar : {};
     if (window.ScamShieldCharts) {
@@ -907,12 +1523,16 @@
     }
 
     dom.tacticsNumericGrid.replaceChildren();
-    Object.entries(TACTIC_FULL_LABELS).forEach(function ([key, label]) {
+    Object.entries(TACTIC_METADATA).forEach(function ([key, meta]) {
       const val = Math.round(Number(data[key] || 0));
       const tile = createEl("div", "tactic-mini-stat");
-      tile.appendChild(createEl("span", "", label));
-      const valSpan = createEl("span", val >= 65 ? "text-risk" : "", String(val) + "/100");
-      tile.appendChild(valSpan);
+
+      const head = createEl("div", "tactic-mini-head");
+      head.appendChild(createEl("span", "", meta.label));
+      head.appendChild(createEl("span", val >= 65 ? "text-risk" : "", String(val) + "/100"));
+      tile.appendChild(head);
+      tile.appendChild(createEl("span", "tactic-mini-desc", meta.desc));
+
       dom.tacticsNumericGrid.appendChild(tile);
     });
   }
@@ -965,9 +1585,10 @@
     renderTokenBarGroup(dom.topSafeTokensList, insights.top_safe_tokens, "token-fill-safe", "-");
 
     dom.categoryProbsList.replaceChildren();
-    const catProbs = insights.category_probabilities && typeof insights.category_probabilities === "object"
-      ? Object.entries(insights.category_probabilities)
-      : [];
+    const catProbs =
+      insights.category_probabilities && typeof insights.category_probabilities === "object"
+        ? Object.entries(insights.category_probabilities)
+        : [];
 
     catProbs.sort(function (a, b) {
       return Number(b[1]) - Number(a[1]);
@@ -996,191 +1617,24 @@
     });
   }
 
-  function renderFindings(findings) {
-    dom.findingsGrid.replaceChildren();
-    const list = Array.isArray(findings) ? findings : [];
-    dom.findingsCountChip.textContent = String(list.length) + (list.length === 1 ? " finding" : " findings");
-
-    if (list.length === 0) {
-      dom.findingsGrid.appendChild(
-        createEl("p", "empty-muted", "No malicious forensic findings detected across URL, header, or social-engineering checks.")
-      );
-      return;
-    }
-
-    list.forEach(function (finding) {
-      const card = createEl("article", "finding-item");
-      const head = createEl("div", "finding-head");
-      head.appendChild(createEl("span", "finding-category", finding.category || "forensic"));
-
-      const sev = normalizeRiskClass(finding.severity);
-      head.appendChild(createEl("span", "risk-pill risk-pill--" + sev, sev.toUpperCase()));
-
-      card.appendChild(head);
-      card.appendChild(createEl("h4", "finding-title", finding.title || "Finding"));
-      card.appendChild(createEl("p", "finding-explanation", finding.explanation || ""));
-
-      if (finding.evidence) {
-        card.appendChild(createEl("code", "finding-evidence", finding.evidence));
-      }
-      dom.findingsGrid.appendChild(card);
-    });
-  }
-
-  function renderAuthChip(label, rawVal) {
-    const val = String(rawVal || "unknown").toLowerCase();
-    let cls = "auth-chip";
-    if (val === "pass") cls += " auth-chip--pass";
-    else if (val === "fail" || val === "hardfail" || val === "permerror") cls += " auth-chip--fail";
-    else if (val === "softfail" || val === "none" || val === "missing" || val === "temperror") cls += " auth-chip--warn";
-    return createEl("span", cls, label + ": " + String(rawVal || "none"));
-  }
-
-  function renderAnatomyInspector(urlAnalysis, emailAnalysis) {
-    const urlData = urlAnalysis && typeof urlAnalysis === "object" ? urlAnalysis : {};
-    const urls = Array.isArray(urlData.urls) ? urlData.urls : [];
-    const urlCount = Number(urlData.url_count ?? urls.length);
-    const urlRisk = Number(urlData.url_risk_score ?? 0);
-    dom.urlRiskSummaryChip.textContent = "URLs: " + urlCount + " (Risk " + urlRisk + ")";
-
-    dom.urlAnatomyBody.replaceChildren();
-    if (urls.length === 0) {
-      dom.urlAnatomyBody.appendChild(createEl("p", "empty-muted", "No URLs detected in this submission."));
-    } else {
-      urls.forEach(function (u) {
-        const card = createEl("div", "url-card");
-        // CRITICAL SECURITY: Inert <code> only, NEVER clickable <a href>
-        card.appendChild(createEl("code", "url-code-line", u.url || u.domain || ""));
-
-        const metaRow = createEl("div", "url-meta-row");
-        const rLevel = normalizeRiskClass(u.risk_level);
-        metaRow.appendChild(createEl("span", "risk-pill risk-pill--" + rLevel, (rLevel.toUpperCase()) + " · " + String(u.risk_score ?? 0)));
-        if (u.domain) metaRow.appendChild(createEl("span", "chip chip-muted", "Domain: " + u.domain));
-        if (u.tld) metaRow.appendChild(createEl("span", "chip chip-muted", "TLD: " + u.tld));
-        if (u.scheme) metaRow.appendChild(createEl("span", "chip chip-muted", "Scheme: " + u.scheme));
-        if (u.impersonated_brand) {
-          metaRow.appendChild(createEl("span", "risk-pill risk-pill--critical", "Impersonates: " + u.impersonated_brand));
-        }
-        card.appendChild(metaRow);
-
-        const flags = Array.isArray(u.flags) ? u.flags : [];
-        if (flags.length > 0) {
-          const flagsRow = createEl("div", "flag-pills-row");
-          flags.forEach(function (flag) {
-            flagsRow.appendChild(createEl("span", "flag-pill", flag));
-          });
-          card.appendChild(flagsRow);
-        }
-
-        dom.urlAnatomyBody.appendChild(card);
-      });
-    }
-
-    // Email Anatomy
-    const emailData = emailAnalysis && typeof emailAnalysis === "object" ? emailAnalysis : {};
-    const header = emailData.header_summary && typeof emailData.header_summary === "object" ? emailData.header_summary : {};
-    const isEmailLike = Boolean(emailData.is_email_like);
-    const emailRisk = Number(emailData.email_risk_score ?? 0);
-    dom.emailRiskSummaryChip.textContent = isEmailLike ? "Email Risk: " + emailRisk : "Email: Not Detected";
-
-    dom.emailAnatomyBody.replaceChildren();
-    if (!isEmailLike) {
-      dom.emailAnatomyBody.appendChild(
-        createEl("p", "empty-muted", "No email headers or sender metadata detected for this submission.")
-      );
-      return;
-    }
-
-    const authRow = createEl("div", "auth-chips-row");
-    authRow.appendChild(renderAuthChip("SPF", header.spf));
-    authRow.appendChild(renderAuthChip("DKIM", header.dkim));
-    authRow.appendChild(renderAuthChip("DMARC", header.dmarc));
-    dom.emailAnatomyBody.appendChild(authRow);
-
-    if (header.reply_to_mismatch) {
-      dom.emailAnatomyBody.appendChild(
-        createEl(
-          "div",
-          "email-warning-box",
-          "Reply-To Mismatch: Replies route to " + (header.reply_to_domain || header.reply_to_email || "a different domain") + " instead of " + (header.from_domain || "sender domain")
-        )
-      );
-    }
-
-    if (header.display_name_spoof) {
-      dom.emailAnatomyBody.appendChild(
-        createEl(
-          "div",
-          "email-warning-box",
-          "Display-Name Spoofing Detected: Sender display name impersonates an official brand or executive on an unrelated domain."
-        )
-      );
-    }
-
-    const dangerousAttachments = Array.isArray(header.dangerous_attachments) ? header.dangerous_attachments : [];
-    if (dangerousAttachments.length > 0) {
-      dom.emailAnatomyBody.appendChild(
-        createEl(
-          "div",
-          "email-warning-box",
-          "Dangerous Attachment(s): " + dangerousAttachments.join(", ")
-        )
-      );
-    }
-
-    const kvGrid = createEl("div", "header-kv-grid");
-    const rows = [
-      ["From Raw", header.from_raw || header.from_email || "--"],
-      ["Display Name", header.from_display_name || "--"],
-      ["From Domain", header.from_domain || "--"],
-      ["Reply-To", header.reply_to_email || "--"],
-      ["Reply Domain", header.reply_to_domain || "--"],
-      ["Return-Path", header.return_path || "--"],
-      ["Subject", header.subject || "--"]
-    ];
-    rows.forEach(function ([label, value]) {
-      kvGrid.appendChild(createEl("span", "header-kv-label", label));
-      kvGrid.appendChild(createEl("span", "header-kv-val", value));
-    });
-    dom.emailAnatomyBody.appendChild(kvGrid);
-  }
-
-  function renderGuidanceSection(guidance) {
+  /* ------------------------------------------------------------------------
+     Tab 4: Recovery & Checklist
+     ------------------------------------------------------------------------ */
+  function renderChecklistAndTriage(guidance) {
     const g = guidance && typeof guidance === "object" ? guidance : {};
-
-    dom.doNotActionsList.replaceChildren();
-    const doNots = Array.isArray(g.do_not_actions) ? g.do_not_actions : [];
-    if (doNots.length === 0) {
-      dom.doNotActionsList.appendChild(createEl("li", "", "No urgent prohibitions flagged."));
-    } else {
-      doNots.forEach(function (item) {
-        dom.doNotActionsList.appendChild(createEl("li", "", item));
-      });
-    }
-
-    dom.safeNextStepsList.replaceChildren();
-    const nextSteps = Array.isArray(g.safe_next_steps) ? g.safe_next_steps : [];
-    if (nextSteps.length === 0) {
-      dom.safeNextStepsList.appendChild(createEl("li", "", "Continue standard digital hygiene."));
-    } else {
-      nextSteps.forEach(function (item) {
-        dom.safeNextStepsList.appendChild(createEl("li", "", item));
-      });
-    }
-
-    // Verification checklist
     const checklist = Array.isArray(g.verification_checklist) ? g.verification_checklist : [];
     renderChecklist(checklist);
 
-    // 5-Tab Damage Control Wizard
     state.activeTriageTab = "viewed_only";
     renderTriageTabsAndPanel(g.damage_control || {});
   }
 
   function updateChecklistCounter(total) {
     const checked = Object.values(state.checklistState).filter(Boolean).length;
+    const pct = total > 0 ? Math.round((checked / total) * 100) : 0;
     dom.checklistProgressBadge.textContent = checked + " / " + total + " completed";
     dom.checklistProgressBadge.className = checked === total && total > 0 ? "chip chip-safe" : "chip chip-muted";
+    dom.checklistProgressFill.style.width = pct + "%";
   }
 
   function renderChecklist(checklist) {
@@ -1237,12 +1691,13 @@
     const head = createEl("div", "triage-title-row");
     head.appendChild(createEl("h4", "", scenario.title || "Recovery Steps"));
     if (scenario.urgency) {
+      const lower = String(scenario.urgency).toLowerCase();
       const urgencyKey = normalizeRiskClass(
-        String(scenario.urgency).toLowerCase().includes("immediate") || String(scenario.urgency).toLowerCase().includes("critical")
+        lower.includes("immediate") || lower.includes("critical")
           ? "critical"
-          : String(scenario.urgency).toLowerCase().includes("high")
+          : lower.includes("high")
             ? "high_risk"
-            : String(scenario.urgency).toLowerCase().includes("low")
+            : lower.includes("low")
               ? "safe"
               : "caution"
       );
@@ -1320,6 +1775,22 @@
       }, 2000);
     } catch (err) {
       dom.copyReportBtnLabel.textContent = "Copy Failed";
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Safety Field Guide Modal (`static/knowledge.js`)
+     ------------------------------------------------------------------------ */
+  function openSafetyGuideModal(initialChapterId) {
+    openModal("safetyGuideModal");
+    dom.guideSearchInput.value = "";
+    if (window.ScamShieldKnowledge && window.ScamShieldKnowledge.renderFieldGuide) {
+      window.ScamShieldKnowledge.renderFieldGuide({
+        tabsContainer: dom.guideTabsContainer,
+        bodyContainer: dom.guideBodyContainer,
+        searchInput: dom.guideSearchInput,
+        initialChapterId: initialChapterId
+      });
     }
   }
 
@@ -1451,6 +1922,7 @@
   }
 
   function closeAllModals() {
+    closeModal("safetyGuideModal");
     closeModal("historyModal");
     closeModal("modelCardModal");
     closeModal("llmSettingsModal");
@@ -1482,6 +1954,14 @@
     });
 
     dom.contentInput.addEventListener("input", updateCharCounter);
+    dom.contentInput.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        submitCurrentAnalysis();
+      }
+    });
+
+    dom.pasteContentBtn.addEventListener("click", handleQuickPaste);
 
     dom.analyzeForm.addEventListener("submit", function (e) {
       e.preventDefault();
@@ -1491,6 +1971,55 @@
     dom.clearFormBtn.addEventListener("click", clearForm);
     dom.copyReportBtn.addEventListener("click", copySafetyReport);
 
+    dom.sampleFilterButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.activeSampleFilter = btn.getAttribute("data-sample-filter") || "all";
+        dom.sampleFilterButtons.forEach(function (b) {
+          b.classList.toggle("is-active", b === btn);
+        });
+        renderSamplesLibrary();
+      });
+    });
+
+    // Result Tabs + Left/Right Arrow Keyboard Navigation
+    dom.resultsTabs.forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        setActiveResultTab(tab.getAttribute("data-result-tab") || "summary", false);
+      });
+      tab.addEventListener("keydown", function (e) {
+        const idx = RESULT_TAB_ORDER.indexOf(tab.getAttribute("data-result-tab"));
+        if (idx < 0) return;
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          setActiveResultTab(RESULT_TAB_ORDER[(idx + 1) % RESULT_TAB_ORDER.length], true);
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setActiveResultTab(RESULT_TAB_ORDER[(idx - 1 + RESULT_TAB_ORDER.length) % RESULT_TAB_ORDER.length], true);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          setActiveResultTab(RESULT_TAB_ORDER[0], true);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          setActiveResultTab(RESULT_TAB_ORDER[RESULT_TAB_ORDER.length - 1], true);
+        }
+      });
+    });
+
+    dom.toggleAllSectionsBtn.addEventListener("click", function () {
+      state.showAllSections = !state.showAllSections;
+      syncResultTabVisibility();
+    });
+
+    dom.findingsFilterButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.activeFindingSeverity = btn.getAttribute("data-finding-sev") || "all";
+        syncFindingFilterPills();
+        if (state.currentResult) {
+          renderFindings(state.currentResult.findings);
+        }
+      });
+    });
+
     dom.triageTabs.forEach(function (tab) {
       tab.addEventListener("click", function () {
         state.activeTriageTab = tab.getAttribute("data-triage") || "viewed_only";
@@ -1498,6 +2027,28 @@
           renderTriageTabsAndPanel(state.currentResult.guidance.damage_control || {});
         }
       });
+    });
+
+    dom.openGuideBtn.addEventListener("click", function () {
+      openSafetyGuideModal("sms_dlt");
+    });
+
+    dom.openGuideFromCardsBtn.addEventListener("click", function () {
+      let chapter = "sms_dlt";
+      if (state.currentResult) {
+        const msg = state.currentResult.messaging_analysis || {};
+        const archetypes = (msg.scam_archetypes || []).join(" ").toLowerCase();
+        if (archetypes.includes("digital arrest")) chapter = "digital_arrest";
+        else if (msg.detected_platform === "whatsapp") chapter = "whatsapp_upi";
+        else if (msg.detected_platform === "sms") chapter = "sms_dlt";
+        else if (state.currentResult.primary_category === "fraudulent_website") chapter = "url_reading";
+        else if (state.currentResult.primary_category === "suspicious_email") chapter = "email_bec";
+      }
+      openSafetyGuideModal(chapter);
+    });
+
+    dom.openHelplinesGuideBtn.addEventListener("click", function () {
+      openSafetyGuideModal("helplines");
     });
 
     dom.openHistoryBtn.addEventListener("click", function () {
@@ -1557,6 +2108,7 @@
     initTheme();
     loadLlmSettings();
     loadHistory();
+    setActiveChannel("auto");
     updateCharCounter();
     syncMetadataVisibility(false);
     bindEvents();

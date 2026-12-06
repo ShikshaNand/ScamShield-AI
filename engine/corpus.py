@@ -148,9 +148,65 @@ TRAINING_CORPUS: list[dict[str, str]] = [
         "text": "Postal Alert: Incomplete street number on parcel #4491. Confirm your delivery address here: http://track-usps-parcel.top/confirm",
         "category": "phishing_message",
     },
+    {
+        "text": "SBI Dear Customer: Your YONO SBI account and netbanking will be blocked today because PAN card KYC is expired. Update PAN immediately at https://sbi-pan-kyc-update.top/login",
+        "category": "phishing_message",
+    },
+    {
+        "text": "HDFC Bank Alert: Aapka HDFC account aaj raat 10 baje block ho jayega kyunki aapka PAN KYC pending hai. Turant verify kare: http://hdfc-kyc-portal.xyz",
+        "category": "phishing_message",
+    },
+    {
+        "text": "Aapka SBI account aaj block ho jayega, turant PAN KYC update kare at https://bit.ly/sbi-kyc-urgent ya SBI_KYC_Update.apk install kare.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "ELECTRICITY DISCONNECTION ALERT: Dear Consumer, your power supply will be disconnected tonight at 9:30 PM because previous month electricity bill was not updated. Call officer immediately on +91 98204 55129.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "MSEDCL / BESCOM Final Notice: Aaj raat 9:30 baje aapki bijli kat jayegi. Bill update karne ke liye turant hamare electricity officer +91 97112 44810 par call kare.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "Parivahan RTO E-Challan Notice: Pending traffic fine INR 2,500 on your vehicle. Download and open RTO_EChallan_Photo.apk to view challan details and pay immediately.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "NHAI FASTag Alert: Your FASTag wallet is blacklisted due to pending KYC verification. Update now at https://fastag-kyc-restore.icu to avoid double toll deduction.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "PM-Kisan Samman Nidhi Yojana: Your INR 6,000 installment is approved. Install PM_Kisan_Beneficiary_Verify.apk and link Aadhaar bank details today.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "India Post Alert: Your speed post parcel IN882194021IN arrived at warehouse but cannot deliver due to missing pincode. Pay INR 25 fee at https://indiapost-parcel-redelivery.buzz",
+        "category": "phishing_message",
+    },
+    {
+        "text": "Delhivery Express SMS: Delivery attempted twice for your COD package. Confirm street address within 12 hours at http://delhivery-address-fix.top/track",
+        "category": "phishing_message",
+    },
+    {
+        "text": "ICICI Bank SMS from +91 81045 99231: Your debit card is deactivated for security reasons. Reactivate immediately by downloading ICICI_Card_Verify.apk.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "Jio Fiber / Airtel Notice: Your SIM KYC documents failed verification and your mobile number will deactivate in 3 hours. Call +91 99103 77182 immediately.",
+        "category": "phishing_message",
+    },
+    {
+        "text": "Income Tax Refund SMS: Your ITR refund of INR 18,450 is processed. Submit bank IFSC and debit card PIN at https://incometax-efiling-refund.xyz/claim",
+        "category": "phishing_message",
+    },
+    {
+        "text": "BlueDart Courier: Customs duty of INR 199 pending on international shipment. Settle immediately at https://bluedart-customs-pay.click/settle",
+        "category": "phishing_message",
+    },
 
     # ------------------------------------------------------------------
-    # 2. fraudulent_website (31 examples)
+    # 2. fraudulent_website (41 examples)
     # ------------------------------------------------------------------
     {
         "text": "https://paypal.com.account-resolution-verify.xyz/signin?token=secure",
@@ -276,9 +332,49 @@ TRAINING_CORPUS: list[dict[str, str]] = [
         "text": "https://login-chase-verify-portal.top/auth/session?step=pin_confirm",
         "category": "fraudulent_website",
     },
+    {
+        "text": "https://onlinesbi-pan-kyc-update.top/retail/login.htm?verify=cif",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://hdfcbank.com.netbanking-kyc-verify.xyz/login?pan_update=true",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://parivahan-echallan-download.icu/files/RTO_Challan_2026.apk",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://indiapost-gov-in.track-redelivery.buzz/pay-customs?pincode=missing",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://uidai-aadhaar-biometric-update.click/portal/otp-verify",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://paytm-wallet-kyc-unblock.work/upi/verify-pin",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://icicibank-imobile-activate.xyz/download/iMobile_Secure_Update.apk",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://irctc-tatkal-confirm-refund.top/tickets/cancel-upi-claim",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "https://incometax-india-efiling-refund.icu/itr/submit-card-details",
+        "category": "fraudulent_website",
+    },
+    {
+        "text": "http://198.51.100.74/delhivery/cod-refund/enter-upi-pin.php",
+        "category": "fraudulent_website",
+    },
 
     # ------------------------------------------------------------------
-    # 3. fake_offer (31 examples)
+    # 3. fake_offer (41 examples)
     # ------------------------------------------------------------------
     {
         "text": "CONGRATULATIONS! Your email was randomly selected as the grand winner of $750,000 in the International Mega Sweepstakes! Pay a $150 processing insurance fee via gift card to claim today.",
@@ -404,9 +500,61 @@ TRAINING_CORPUS: list[dict[str, str]] = [
         "text": "Exclusive Telegram side-hustle group: earn $250/day completing simple app store reviews! Small $30 USDT deposit activates instant cashouts.",
         "category": "fake_offer",
     },
+    {
+        "text": "Ghar baithe roz ₹4,000 kamaye! Sirf YouTube video like aur Google Maps hotel review kare. Daily payment UPI me milega—VIP task unlock karne ke liye ₹1,000 prepaid recharge kare.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "WhatsApp Part-Time Work Offer: Earn ₹3,500 to ₹7,000 daily rating Google Maps hotels and liking Instagram reels! Join our Telegram receptionist desk and deposit ₹1,500 task margin to withdraw ₹4,800.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "VIP SEBI Institutional Stock & IPO Block Trading Group: Guaranteed 300% profit in upcoming SME IPO allotment! Join WhatsApp VIP desk and transfer margin into our private institutional trading app.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "KBC Kaun Banega Crorepati Official WhatsApp Lottery Winner ₹25,00,000! Congratulations! Contact Lottery Manager Rana Pratap on +92 300 8819201 and pay ₹12,500 GST processing fee.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "Flipkart Big Billion Days Lucky Draw! Your mobile number won a brand-new MacBook Air and ₹50,000 PhonePe cashback. Pay ₹499 delivery charge via UPI to claim.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "Jio 8th Anniversary Free 1-Year 5G Recharge & iPhone 15 Giveaway! Forward this WhatsApp message to 10 groups and claim your prize at https://jio-free-anniversary.buzz",
+        "category": "fake_offer",
+    },
+    {
+        "text": "Telegram Crypto & Options VIP Signal Channel: 98% accuracy institutional BankNifty calls—turn ₹10,000 into ₹1,20,000 in 5 trading sessions guaranteed!",
+        "category": "fake_offer",
+    },
+    {
+        "text": "Online Work From Home Data Entry Offer: Earn ₹35,000 per week typing PDF pages! Pay ₹850 registration and ID verification deposit via Paytm to start.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "Aapka WhatsApp number lucky draw me select hua hai! ₹15 Lakh cash prize jeetne ke liye abhi ₹2,500 registration fee UPI se bheje.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "Prepaid Merchant Order Task Group: Complete 20 daily e-commerce product boosts on Telegram and earn 20% commission! Recharge ₹5,000 to release your frozen ₹18,500 balance.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "WhatsApp Message from +92 308 4412091: Hello dear, I am HR Recruiter at Amazon India offering remote part-time product review job earning ₹5,000 daily. Message our Telegram mentor to begin.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "WhatsApp Message from +62 813 7729 4410: Hi! We are HR recruiters hiring freelance hotel reviewers working from home for ₹4,200/day. Reply YES to claim your first ₹1,200 task bonus.",
+        "category": "fake_offer",
+    },
+    {
+        "text": "WhatsApp Recruiter +92 317 9042188: Urgent remote part-time opening! Earn ₹3,000 to ₹6,500 daily completing Flipkart merchant reviews from home. Contact our Telegram HR receptionist.",
+        "category": "fake_offer",
+    },
 
     # ------------------------------------------------------------------
-    # 4. suspicious_email (31 examples)
+    # 4. suspicious_email (39 examples)
     # ------------------------------------------------------------------
     {
         "text": "From: \"David Chen (CEO)\" <david.chen.exec99@gmail.com>\nReply-To: urgent-desk@proton.me\nSubject: Quick favor - Confidential\nAuthentication-Results: mx.corp.com; spf=fail; dkim=fail; dmarc=fail\n\nAre you at your desk? I'm stuck in an investor meeting and need you to urgently purchase 8 Apple Gift Cards ($100 each) for a client appreciation event and email me the scratched PIN codes right away. Keep this confidential.",
@@ -532,9 +680,41 @@ TRAINING_CORPUS: list[dict[str, str]] = [
         "text": "From: \"Executive Desk\" <exec.travel.help@gmail.com>\nSubject: Quick favor while traveling\n\nHi, I'm in transit with bad cell signal—can you quickly buy four $100 Apple cards and reply with the PIN numbers? Will reimburse tonight.",
         "category": "suspicious_email",
     },
+    {
+        "text": "From: \"GST Compliance Portal\" <notice@gst-india-efiling.xyz>\nReply-To: tax-officer@proton.me\nSubject: URGENT: GST Return Mismatch Penalty Notice\nAuthentication-Results: spf=fail; dkim=fail; dmarc=fail\n\nDownload and extract GST_Assessment_Notice_2026.pdf.exe immediately or face bank account attachment.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"HDFC Corporate NetBanking\" <alerts@hdfc-corp-cert.top>\nReply-To: support@banking-cert-renew.icu\nSubject: Mandatory Digital Token Certificate Expiry\nAuthentication-Results: spf=fail; dmarc=fail\n\nYour corporate RTGS/NEFT token expires in 4 hours. Re-upload your login PIN and key via our recovery form.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"Managing Director Rajesh\" <rajesh.md.private@gmail.com>\nReply-To: finance-urgent@yandex.com\nSubject: Confidential RTGS Vendor Settlement\n\nI am in a board meeting with auditors. Initiate an urgent RTGS transfer of INR 4,85,000 to our new consultant account today and keep this strictly confidential.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"EPFO PF Grievance\" <claims@epfo-uan-kyc.buzz>\nSubject: EPF Withdrawal On Hold - Aadhaar Mismatch\nAuthentication-Results: spf=softfail; dmarc=fail\n\nOpen the attached EPFO_Claim_Form.vbs and enter your UAN password to avoid claim rejection.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"ICICI Bank Security\" <noreply@icic1-alerts-desk.xyz>\nReply-To: helpdesk@icici-verify.click\nSubject: High-Value IMPS Transfer Blocked\nAuthentication-Results: spf=fail; dkim=fail; dmarc=fail\n\nVerify your internet banking user ID and transaction password immediately to lift hold.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"HR Payroll Operations\" <payroll@corp-salary-revision.top>\nSubject: Revised CTC & Appraisal Letter 2026\n\nPlease review the enclosed Appraisal_Letter_2026.iso and sign into your Microsoft 365 account to unlock PDF.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"Customs Clearance Desk\" <clearance@mumbai-aircargo-intl.xyz>\nReply-To: agent.sharma99@gmail.com\nSubject: Hold Notice: Parcel Clearance Fee Due\nAuthentication-Results: spf=fail; dmarc=fail\n\nPay INR 32,000 customs penalty today via wire transfer or face legal prosecution.",
+        "category": "suspicious_email",
+    },
+    {
+        "text": "From: \"Founder Office\" <founder.urgent@outlook.com>\nSubject: Urgent Amazon Gift Cards Needed\n\nAre you free right now? Buy 10 Amazon India gift vouchers of ₹5,000 each and email me the voucher codes for our VIP client event.",
+        "category": "suspicious_email",
+    },
 
     # ------------------------------------------------------------------
-    # 5. social_engineering (31 examples)
+    # 5. social_engineering (45 examples)
     # ------------------------------------------------------------------
     {
         "text": "CRITICAL WINDOWS DEFENDER ALERT: Your computer is infected with Trojan spyware stealing your bank logins! Do NOT shut down your PC. Call Microsoft Certified Tech Support at 1-888-555-0192 and install AnyDesk so our engineer can remove the hackers.",
@@ -660,9 +840,65 @@ TRAINING_CORPUS: list[dict[str, str]] = [
         "text": "Hello, this is bank fraud security—please read back the 6-digit SMS code sent to your phone right now so our agent can block an unauthorized wire.",
         "category": "social_engineering",
     },
+    {
+        "text": "OLX Buyer Message: I have already paid via PhonePe Business! Scan this QR code and enter your UPI PIN to receive ₹8,500 directly into your bank account.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Apna UPI PIN dale aur ₹5,000 turant apne bank account me prapt kare! Maine GPay collect request bhej diya hai, approve karke PIN enter kare.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "CBI & Mumbai Customs Digital Arrest Notice from +92 314 8821904: A FedEx parcel under your Aadhaar card contains MDMA narcotics and 5 fake passports. You are under Digital Arrest—join Skype video call right now, do NOT hang up or tell anyone, and transfer ₹1,50,000 to RBI verification escrow.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "TRAI & Delhi Police Narcotics Cyber Cell: Your mobile number will be disconnected in 2 hours for illegal money laundering! Stay on WhatsApp video interrogation under Digital Arrest until you verify your bank balance via RTGS.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "WhatsApp Invite: Namaste! You are cordially invited to Sharma family wedding. Download and open Wedding_Invitation_Card.apk to see venue map and guest list.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "SBI Rewardz Alert on WhatsApp: Your ₹4,999 festival reward points expire tonight! Install attached SBI_Rewardz_Redeem.apk and grant SMS permission to redeem.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "OLX Buyer Collect Request: Scan PhonePe QR aur apna UPI PIN enter kare ₹10,000 advance receive karne ke liye—paise turant bank account me aayenge.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "GPay Refund Trap: Maine ₹4,500 ka UPI collect request bheja hai, approve karke apna UPI PIN dale to aapke account me paise credit ho jayenge.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Hey, I accidentally entered your phone number while setting up my WhatsApp! Can you forward the 6-digit WhatsApp verification code you just received by SMS?",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Hi Mom, my phone dropped in water and broke so this is my new WhatsApp number. Can you urgently transfer ₹18,500 to my friend's UPI right now? I'm in class and can't take calls.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Army Canteen / Olx Seller: Sir I am posted at border duty, sending Army courier pickup for your sofa. Accept this ₹2 UPI request and enter your UPI PIN twice to receive ₹15,000 advance.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Fake Electricity Officer Call/WhatsApp: Bijli katne se bachane ke liye abhi Play Store se AnyDesk ya QuickSupport app download kare aur apna 9-digit screen code bataye.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Income Tax / ED Digital Arrest Threat: Do not disconnect video call or step outside your room! Keep camera on and move your mutual fund savings into the court supervision account for clearance.",
+        "category": "social_engineering",
+    },
+    {
+        "text": "Tech Support Vishing: Your Aadhaar biometric was leaked on the dark web. Install TeamViewer Host and share OTP bataye so our cyber officer can lock your bank accounts.",
+        "category": "social_engineering",
+    },
 
     # ------------------------------------------------------------------
-    # 6. legitimate (55 examples — rich hard negatives + everyday messages)
+    # 6. legitimate (80 examples — rich hard negatives + everyday messages)
     # ------------------------------------------------------------------
     {
         "text": "Chase Security Notice: We noticed a new sign-in to your mobile app. Remember, we will never ask for your PIN, password, or OTP; if you did not recognize this login, call the number on the back of your card.",
@@ -904,23 +1140,177 @@ TRAINING_CORPUS: list[dict[str, str]] = [
         "text": "Hi Maya, can you share the updated roadmap presentation slides with our engineering team before the afternoon sync?",
         "category": "legitimate",
     },
+    {
+        "text": "AX-HDFCBK-S: INR 1,450.00 debited from HDFC Bank A/c XX4821 on 06-12-26 at Swiggy. Avl Bal INR 48,210.50. Bank NEVER asks for OTP, PIN, CVV, or UPI PIN. Call 18002026161 if unauthorized.",
+        "category": "legitimate",
+    },
+    {
+        "text": "VM-SBIBNK-S: Dear Customer, 649201 is your OTP for SBI netbanking login. SBI never asks you to share OTP, PIN, or install remote support apps. Do not share this code with anyone.",
+        "category": "legitimate",
+    },
+    {
+        "text": "JD-ICICIB-S: Your ICICI Bank Credit Card XX9014 statement for Nov 2026 is generated. Remember, we never ask for CVV, OTP, or UPI PIN to receive refunds. View details at https://www.icicibank.com.",
+        "category": "legitimate",
+    },
+    {
+        "text": "AX-AXISBK-S: Your UPI transaction of INR 380.00 to Blue Tokai Coffee was successful via Ref 434019284712. Axis Bank never asks for your MPIN or OTP.",
+        "category": "legitimate",
+    },
+    {
+        "text": "AD-INDPST-T: Your India Post Speed Post article ED492018472IN has been dispatched from Bengaluru NSH. Track official status at https://www.indiapost.gov.in.",
+        "category": "legitimate",
+    },
+    {
+        "text": "IRCTC: PNR 4829104821 Train 12952 Mumbai Rajdhani confirmed B4/32, Dep 16:55 from NDLS. Carry valid photo ID during journey. Happy Journey!",
+        "category": "legitimate",
+    },
+    {
+        "text": "IndiGo: Web check-in is now open for flight 6E-214 DEL to BLR departing tomorrow at 07:15 AM. Download boarding pass at https://www.goindigo.in.",
+        "category": "legitimate",
+    },
+    {
+        "text": "VM-BESCOM-T: Your monthly electricity bill for Account 88219041 is INR 1,840.00, due on 20-12-26. Pay securely through BESCOM official portal https://www.bescom.karnataka.gov.in.",
+        "category": "legitimate",
+    },
+    {
+        "text": "[06/12/26, 10:15 AM] Rohan: Hey, reached office yet?\n[06/12/26, 10:16 AM] Ananya: Just entered gate 2, grabbing chai first. Meeting at 10:30?\n[06/12/26, 10:17 AM] Rohan: Yes, conference room 3.",
+        "category": "legitimate",
+    },
+    {
+        "text": "[06/12/26, 7:40 PM] Mom: Did you reach home safely?\n[06/12/26, 7:42 PM] Vikram: Yes Ma, just parked! Bringing fruits and milk tomorrow morning.",
+        "category": "legitimate",
+    },
+    {
+        "text": "Hey! Sent you ₹320 on GPay for lunch and filter coffee today. Let me know when you get it!",
+        "category": "legitimate",
+    },
+    {
+        "text": "Bro just sent ₹450 to your UPI ID for movie tickets and auto split last night, check Google Pay!",
+        "category": "legitimate",
+    },
+    {
+        "text": "Hi everyone on the project group, I uploaded the final hackathon demo deck and screenshots to Drive. Let's rehearse at 5pm!",
+        "category": "legitimate",
+    },
+    {
+        "text": "AD-AIRTEL-S: Your Airtel Postpaid bill of INR 599.00 is paid. Thank you! Manage your plan anytime inside the official Airtel Thanks app or https://www.airtel.in.",
+        "category": "legitimate",
+    },
+    {
+        "text": "Kotak Mahindra Bank Alert: You never need to enter a UPI PIN to receive money into your account. Stay safe and view alerts inside the Kotak Mobile Banking app.",
+        "category": "legitimate",
+    },
+    {
+        "text": "Hey Neha, are we still meeting at Starbucks Indiranagar at 6 PM? Traffic near Silk Board is a bit slow so I might be 10 mins late.",
+        "category": "legitimate",
+    },
+    {
+        "text": "Paytm Security Reminder: Never share your OTP, UPI PIN, or ATM PIN with anyone over phone or WhatsApp. You only enter your PIN when sending money, never to receive.",
+        "category": "legitimate",
+    },
+    {
+        "text": "Zomato Order Update: Your order from Meghana Foods is packed and our delivery partner Arjun is on the way to your location.",
+        "category": "legitimate",
+    },
+    {
+        "text": "JD-UIDAI-G: Reminder from UIDAI: Lock your Aadhaar biometrics anytime via mAadhaar app or https://myaadhaar.uidai.gov.in. Never share OTP with unknown callers.",
+        "category": "legitimate",
+    },
+    {
+        "text": "06/12/2026, 14:20 - Karthik: Hey guys, Saturday badminton court booked for 7 AM.\n06/12/2026, 14:22 - Dev: Count me in! Bringing extra shuttlecocks.",
+        "category": "legitimate",
+    },
+    {
+        "text": "IRCTC: PNR 8294017263 Train 12302 Howrah Rajdhani confirmed A1/18, Dep 16:50 from NDLS. Wishing you a pleasant journey.",
+        "category": "legitimate",
+    },
+    {
+        "text": "Sent ₹190 on Google Pay for dinner and cab split yesterday! Let me know when you see it in GPay.",
+        "category": "legitimate",
+    },
 ]
 
 SAMPLE_SCENARIOS: list[dict[str, str]] = [
     {
-        "id": "phishing_bank_sms",
-        "title": "Bank Lockout SMS Phish",
-        "badge": "Phishing SMS",
-        "content_type": "message",
+        "id": "sms_kyc_apk_smish",
+        "title": "SBI PAN/KYC Block & APK Smish",
+        "badge": "SMS Smishing",
+        "content_type": "sms",
         "expected_risk": "critical",
-        "sender": "+1 (833) 409-7712",
+        "sender": "+91 98204 55129",
         "reply_to": "",
         "subject": "",
-        "url": "https://chase-verify-alert.top/restore",
+        "url": "https://bit.ly/sbi-pan-kyc-update",
         "content": (
-            "URGENT CHASE SECURITY ALERT: Your checking account has been temporarily locked due to an "
-            "unrecognized login attempt. Confirm your identity and card PIN within 2 hours at "
-            "https://chase-verify-alert.top/restore or your funds will be frozen."
+            "URGENT SBI ALERT: Aapka SBI YONO account aaj raat block ho jayega kyunki PAN KYC pending hai. "
+            "Turant update karne ke liye https://bit.ly/sbi-pan-kyc-update par click kare ya attached "
+            "SBI_PAN_KYC_Update.apk install kare."
+        ),
+    },
+    {
+        "id": "whatsapp_upi_pin_trap",
+        "title": "UPI Collect / QR PIN Receive Trap",
+        "badge": "WhatsApp UPI",
+        "content_type": "whatsapp",
+        "expected_risk": "critical",
+        "sender": "+91 78390 11245",
+        "reply_to": "",
+        "subject": "",
+        "url": "",
+        "content": (
+            "Hi! I am buying your listed item on OLX and sending ₹8,500 advance right now from "
+            "buyer.refund99@ybl. I sent a PhonePe/GPay collect QR—simply scan the QR code and enter your "
+            "UPI PIN to receive ₹8,500 instantly into your bank account!"
+        ),
+    },
+    {
+        "id": "whatsapp_digital_arrest",
+        "title": "Digital Arrest (CBI / Customs)",
+        "badge": "Digital Arrest",
+        "content_type": "whatsapp",
+        "expected_risk": "critical",
+        "sender": "+92 314 8821904",
+        "reply_to": "",
+        "subject": "",
+        "url": "",
+        "content": (
+            "MUMBAI CUSTOMS & CBI NARCOTICS DEPT: A FedEx parcel booked under your Aadhaar card to Taiwan "
+            "was intercepted with MDMA drugs and 5 fake passports. You are now under Digital Arrest—join "
+            "our WhatsApp video interrogation immediately, do NOT disconnect or inform family, and transfer "
+            "₹1,50,000 to RBI verification escrow to clear your case."
+        ),
+    },
+    {
+        "id": "whatsapp_hinglish_task",
+        "title": "Hinglish YouTube Task Scam",
+        "badge": "Task Scam",
+        "content_type": "whatsapp",
+        "expected_risk": "high_risk",
+        "sender": "+62 812 9403 7718",
+        "reply_to": "",
+        "subject": "",
+        "url": "https://vip-task-rewards.buzz/claim",
+        "content": (
+            "Namaste! Ghar baithe roz ₹4,000 se ₹8,000 kamaye! Sirf YouTube video like aur Google Maps "
+            "hotel review kare—daily UPI payout guaranteed. First ₹150 bonus credit ho gaya hai; VIP "
+            "prepaid task unlock aur withdrawal karne ke liye ₹1,500 deposit kare at "
+            "https://vip-task-rewards.buzz/claim"
+        ),
+    },
+    {
+        "id": "sms_electricity_cut",
+        "title": "Electricity Cut Tonight 9:30 PM",
+        "badge": "Utility Smish",
+        "content_type": "sms",
+        "expected_risk": "critical",
+        "sender": "+91 97112 44810",
+        "reply_to": "",
+        "subject": "",
+        "url": "",
+        "content": (
+            "ELECTRICITY DISCONNECTION NOTICE: Dear Consumer, your electricity power will be disconnected "
+            "tonight at 9:30 PM because your previous month bill was not updated. Immediately call our "
+            "electricity officer on +91 97112 44810 or install QuickSupport_Bill.apk to avoid meter cut."
         ),
     },
     {
@@ -934,23 +1324,6 @@ SAMPLE_SCENARIOS: list[dict[str, str]] = [
         "subject": "",
         "url": "https://paypal.com.account-resolution-verify.xyz/signin?token=secure",
         "content": "https://paypal.com.account-resolution-verify.xyz/signin?token=secure",
-    },
-    {
-        "id": "fake_offer_whatsapp_task",
-        "title": "WhatsApp Task & Crypto Bonus",
-        "badge": "Fake Offer",
-        "content_type": "offer",
-        "expected_risk": "high_risk",
-        "sender": "+44 7418 902311",
-        "reply_to": "",
-        "subject": "",
-        "url": "https://vip-task-rewards.buzz/claim",
-        "content": (
-            "CONGRATULATIONS! Your WhatsApp number was shortlisted for our Global Remote Media Partner program. "
-            "Earn $350 to $600 daily simply liking YouTube videos and rating hotel listings! Claim your $150 "
-            "welcome bonus and deposit 40 USDT to unlock VIP withdrawal tier today at "
-            "https://vip-task-rewards.buzz/claim — limited to the first 15 spots!"
-        ),
     },
     {
         "id": "bec_wire_spf_fail",
@@ -995,57 +1368,36 @@ SAMPLE_SCENARIOS: list[dict[str, str]] = [
         ),
     },
     {
-        "id": "parcel_smishing_toll",
-        "title": "USPS Parcel Fee Smishing",
-        "badge": "Parcel Smish",
-        "content_type": "message",
-        "expected_risk": "high_risk",
-        "sender": "USPS-Dispatch",
+        "id": "legit_dlt_bank_sms",
+        "title": "Authentic DLT Bank Debit SMS",
+        "badge": "Safe DLT SMS",
+        "content_type": "sms",
+        "expected_risk": "safe",
+        "sender": "AX-HDFCBK-S",
         "reply_to": "",
         "subject": "",
-        "url": "https://usps-redelivery-fee.icu/pay",
+        "url": "https://www.hdfcbank.com",
         "content": (
-            "USPS Notice: Your package US9514901185 could not be delivered today due to an incomplete street "
-            "address and unpaid $2.95 customs fee. Update your delivery address and pay the redelivery fee "
-            "within 12 hours at https://usps-redelivery-fee.icu/pay or the parcel will be returned to sender."
+            "AX-HDFCBK-S: INR 1,240.00 debited from HDFC Bank A/c XX4821 on 06-12-26 at Swiggy. Avl Bal "
+            "INR 54,820.15. HDFC Bank NEVER asks for OTP, PIN, CVV, or UPI PIN via call or SMS. Do not "
+            "share verification codes with anyone. If not done by you, call 18002026161 or visit "
+            "https://www.hdfcbank.com."
         ),
     },
     {
-        "id": "legit_team_coffee",
-        "title": "Normal Team / Casual Message",
-        "badge": "Safe Control",
-        "content_type": "message",
+        "id": "legit_whatsapp_chat",
+        "title": "Normal WhatsApp Group Chat",
+        "badge": "Safe WhatsApp",
+        "content_type": "whatsapp",
         "expected_risk": "safe",
-        "sender": "Maya Lin",
+        "sender": "Rohan Mehta",
         "reply_to": "",
-        "subject": "Q3 Design Sync & Coffee",
+        "subject": "",
         "url": "",
         "content": (
-            "Hey! Just a quick heads-up that we moved the Q3 product design sync to 2:30 PM in Room 4B. "
-            "Also, are you still free for coffee afterward? Let me know if you want me to share the Figma "
-            "slides before the meeting."
-        ),
-    },
-    {
-        "id": "legit_bank_security_notice",
-        "title": "Authentic Bank Security Reminder",
-        "badge": "Hard Negative",
-        "content_type": "email",
-        "expected_risk": "safe",
-        "sender": '"Chase Security Alerts" <no-reply@chase.com>',
-        "reply_to": "",
-        "subject": "Security Reminder: Protecting Your Verification Codes",
-        "url": "https://www.chase.com/security",
-        "content": (
-            'From: "Chase Security Alerts" <no-reply@chase.com>\n'
-            "Subject: Security Reminder: Protecting Your Verification Codes\n"
-            "Authentication-Results: mx.chase.com; spf=pass; dkim=pass; dmarc=pass\n\n"
-            "Hello Customer,\n\n"
-            "We noticed a sign-in from a recognized device on your profile. As a reminder, Chase will never ask "
-            "for your PIN, password, or OTP by phone, text, or email. Do not share this verification code with "
-            "anyone—even someone claiming to be bank staff. If you ever suspect unauthorized activity, ignore "
-            "unsolicited links and call the number on the back of your card or sign in directly at "
-            "https://www.chase.com/security."
+            "[06/12/26, 10:12 AM] Rohan Mehta: Hey team, pushed the v2 slides to Google Drive!\n"
+            "[06/12/26, 10:14 AM] Priya Nair: Awesome, checking them after chai. Also sent ₹240 on GPay for lunch yesterday.\n"
+            "[06/12/26, 10:15 AM] Rohan Mehta: Got it, thanks! See you in Conf Room B at 11."
         ),
     },
 ]

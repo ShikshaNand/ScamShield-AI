@@ -110,6 +110,26 @@ BRAND_OFFICIAL_DOMAINS: dict[str, frozenset[str]] = {
     "hmrc": frozenset({"gov.uk", "hmrc.gov.uk"}),
     "ssa": frozenset({"ssa.gov"}),
     "medicare": frozenset({"medicare.gov"}),
+    # Indian & Global Banking, Payments, Telecom, Logistics, Gov & Messaging
+    "sbi": frozenset({"onlinesbi.sbi", "sbi.co.in"}),
+    "hdfc": frozenset({"hdfcbank.com", "hdfc.com"}),
+    "icici": frozenset({"icicibank.com", "icici.com"}),
+    "axisbank": frozenset({"axisbank.com", "axisbank.co.in"}),
+    "kotak": frozenset({"kotak.com", "kotakbank.com"}),
+    "paytm": frozenset({"paytm.com", "paytmbank.com"}),
+    "phonepe": frozenset({"phonepe.com"}),
+    "npci": frozenset({"npci.org.in", "bhimupi.org.in"}),
+    "indiapost": frozenset({"indiapost.gov.in"}),
+    "delhivery": frozenset({"delhivery.com"}),
+    "bluedart": frozenset({"bluedart.com"}),
+    "jio": frozenset({"jio.com"}),
+    "airtel": frozenset({"airtel.in", "airtel.com"}),
+    "uidai": frozenset({"uidai.gov.in", "myaadhaar.uidai.gov.in"}),
+    "parivahan": frozenset({"parivahan.gov.in", "echallan.parivahan.gov.in"}),
+    "incometax": frozenset({"incometax.gov.in", "incometaxindia.gov.in"}),
+    "irctc": frozenset({"irctc.co.in", "irctc.com"}),
+    "flipkart": frozenset({"flipkart.com"}),
+    "telegram": frozenset({"telegram.org", "t.me"}),
 }
 
 _ALL_OFFICIAL_DOMAINS: frozenset[str] = frozenset().union(*BRAND_OFFICIAL_DOMAINS.values())
@@ -194,10 +214,12 @@ _BRAND_SCAM_SUFFIXES = (
     "login", "signin", "verify", "verification", "security", "secure", "alert",
     "support", "help", "helpdesk", "account", "accounts", "update", "billing",
     "payment", "payments", "pay", "wallet", "parcel", "tracking", "track",
-    "delivery", "express", "refund", "tax", "claim", "reward", "portal",
-    "online", "bank", "service", "services", "center", "centre", "auth",
-    "recovery", "confirm", "official", "team", "desk", "care", "id", "card",
-    "cloud", "store", "app", "protect",
+    "delivery", "express", "refund", "refunds", "tax", "claim", "reward",
+    "rewards", "rewardz", "portal", "online", "bank", "service", "services",
+    "center", "centre", "auth", "recovery", "confirm", "official", "team",
+    "desk", "care", "id", "card", "cloud", "store", "app", "apk", "protect",
+    "kyc", "pan", "challan", "echallan", "fastag", "upi", "subsidy", "kisan",
+    "aadhaar", "bill", "power",
 )
 
 # Common English words that are also brands: require exact token or scam affix (no raw substring match)
@@ -205,12 +227,13 @@ _AMBIGUOUS_WORD_BRANDS = frozenset({
     "chase", "apple", "target", "stripe", "slack", "discover", "ledger",
     "wise", "meta", "zoom", "ups", "irs", "citi", "amex", "hsbc",
     "ebay", "etsy", "usps", "dhl", "ssa", "hmrc", "tmobile",
+    "sbi", "jio", "hdfc", "npci",
 })
 
 _COMMON_BARE_TLDS = frozenset({
     "com", "net", "org", "co", "io", "info", "biz", "me", "us", "uk", "de",
     "ca", "au", "fr", "nl", "ru", "cn", "cc", "tv", "app", "dev", "gov",
-    "edu", "ly", "gy", "gd", "to", "at", "be", "ch", "it", "es", "in",
+    "edu", "ly", "gy", "gd", "to", "at", "be", "ch", "it", "es", "in", "sbi",
 }) | _RISKY_TLDS
 
 _CODE_OR_DOC_EXTENSIONS = frozenset({
@@ -218,11 +241,12 @@ _CODE_OR_DOC_EXTENSIONS = frozenset({
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "png", "jpg",
     "jpeg", "gif", "svg", "webp", "mp3", "mp4", "wav", "exe", "scr",
     "iso", "hta", "vbs", "bat", "lnk", "ps1", "msi", "yaml", "yml",
+    "apk", "xapk", "aab", "dmg",
 })
 
 _DANGEROUS_EXTENSIONS = frozenset({
     "exe", "scr", "iso", "hta", "vbs", "vbe", "bat", "cmd", "lnk", "ps1",
-    "wsf", "msi", "pif", "jar", "img",
+    "wsf", "msi", "pif", "jar", "img", "apk", "xapk", "aab", "dmg",
 })
 
 
@@ -273,7 +297,7 @@ def _shannon_entropy(s: str) -> float:
 def _levenshtein(a: str, b: str) -> int:
     if a == b:
         return 0
-    if abs(len(a) - len(b)) > 3:
+    if abs(len(a) - len(b)) > 2:
         return abs(len(a) - len(b))
     if len(a) < len(b):
         a, b = b, a
@@ -427,7 +451,7 @@ def _detect_brand_impersonation(
             candidates = [sld_label] + [t for t in sld_tokens if len(t) >= 4]
             for cand in candidates:
                 for var in _leet_variants(cand):
-                    if abs(len(var) - len(brand)) <= max_dist:
+                    if abs(len(var) - len(brand)) <= 2 and abs(len(var) - len(brand)) <= max_dist:
                         dist = _levenshtein(var, brand)
                         if 0 < dist <= max_dist:
                             # Require same first letter or length >= 6 to cut unrelated dictionary matches
@@ -528,6 +552,17 @@ _BARE_DOMAIN_RE = re.compile(
     r"""(?<![A-Za-z0-9_@./-])((?:[A-Za-z0-9\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff-]+\.)+[A-Za-z]{2,18}(?::\d{1,5})?(?:/[^\s<>"'\)\]]*)?)(?![A-Za-z0-9_.@-])""",
 )
 _TRAILING_PUNCT = ".,;!?)>'\"]"
+_URL_SCHEME_RE = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*):/{0,2}")
+_HTTP_SCHEME_RE = re.compile(r"^https?://", re.IGNORECASE)
+_HTML_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_ANCHOR_DOMAIN_RE = re.compile(
+    r"(?:https?://)?([A-Za-z0-9\u0080-\uffff.-]+\.[A-Za-z]{2,18})(?:[:/]|$)",
+    re.IGNORECASE,
+)
+_MALICIOUS_PACKAGE_PATH_RE = re.compile(
+    r"\.(?:apk|xapk|aab|dmg)(?:$|[/?#])",
+    re.IGNORECASE,
+)
 
 
 def _clean_matched_url(raw: str) -> tuple[str, int]:
@@ -552,8 +587,8 @@ def _canonical_url_key(raw_url: str) -> str:
 
 def _parse_url_parts(raw_url: str) -> dict:
     cleaned = raw_url.strip()
-    scheme_match = re.match(r"^([a-zA-Z][a-zA-Z0-9+.-]*):/{0,2}", cleaned)
-    if re.match(r"^https?://", cleaned, re.IGNORECASE):
+    scheme_match = _URL_SCHEME_RE.match(cleaned)
+    if _HTTP_SCHEME_RE.match(cleaned):
         scheme = cleaned.split("://", 1)[0].lower()
         parse_target = cleaned
     elif scheme_match:
@@ -573,6 +608,7 @@ def _parse_url_parts(raw_url: str) -> dict:
             "etld1": "",
             "path": "",
             "query": "",
+            "userinfo": "",
             "has_at_syntax": "@" in cleaned,
         }
 
@@ -598,14 +634,10 @@ def _parse_url_parts(raw_url: str) -> dict:
 
 def _extract_anchor_domain(anchor_inner_html: str) -> str:
     """If anchor visible text looks like a URL or domain, extract its host."""
-    visible = re.sub(r"<[^>]+>", "", anchor_inner_html).strip()
+    visible = _HTML_TAG_STRIP_RE.sub("", anchor_inner_html).strip()
     if not visible:
         return ""
-    m = re.search(
-        r"(?:https?://)?([A-Za-z0-9\u0080-\uffff.-]+\.[A-Za-z]{2,18})(?:[:/]|$)",
-        visible,
-        re.IGNORECASE,
-    )
+    m = _ANCHOR_DOMAIN_RE.search(visible)
     if not m:
         return ""
     cand = m.group(1).lower()
@@ -712,6 +744,10 @@ def _score_single_url(raw_url: str, anchor_text_domain: str = "") -> dict:
         flags.append("credential_or_wallet_keywords")
         score += 18
 
+    if _MALICIOUS_PACKAGE_PATH_RE.search(lower_pq):
+        flags.append("malicious_package_download")
+        score += 65
+
     # Hostname entropy & excessive subdomain depth (ignore clean official domains)
     if domain and not _is_ip_address(domain) and not is_official:
         host_core = ".".join(labels[:-1]) if len(labels) > 1 else domain
@@ -752,6 +788,12 @@ def _url_flag_summary(entry: dict) -> tuple[str, str, str]:
             f"Deceptive Link Masking ({domain})",
             f"The visible link text displays a trusted destination while the underlying href points to '{domain}'"
             + (f", impersonating {brand.title()}." if brand else "."),
+        )
+    if "malicious_package_download" in flags:
+        return (
+            "critical",
+            f"Direct App / Installer Package Download ({domain})",
+            f"URL on '{domain}' links directly to an executable mobile/desktop installer (.apk/.xapk/.aab/.dmg), a common OTP-stealer sideloading tactic.",
         )
     if "at_credential_syntax" in flags:
         return (
@@ -1031,17 +1073,33 @@ _BEC_PATTERNS: list[tuple[re.Pattern[str], str, str, str]] = [
 
 _DOUBLE_EXT_ATTACHMENT_RE = re.compile(
     r"(?<![A-Za-z0-9_./\\-])([A-Za-z0-9_()\-]+\.(?:pdf|doc|docx|xls|xlsx|ppt|pptx|jpg|jpeg|png|txt|csv|zip)"
-    r"\.(?:exe|scr|iso|hta|vbs|vbe|bat|cmd|lnk|js|jse|ps1|wsf|msi|pif))\b",
+    r"\.(?:exe|scr|iso|hta|vbs|vbe|bat|cmd|lnk|js|jse|ps1|wsf|msi|pif|apk|xapk|aab|dmg))\b",
     re.IGNORECASE,
 )
 _SINGLE_DANGEROUS_ATTACHMENT_RE = re.compile(
-    r"(?<![A-Za-z0-9_./\\-])([A-Za-z0-9_()\-]+\.(?:exe|scr|iso|hta|vbs|vbe|bat|cmd|lnk|ps1|wsf|msi|pif))\b",
+    r"(?<![A-Za-z0-9_./\\-])([A-Za-z0-9_()\-]+\.(?:exe|scr|iso|hta|vbs|vbe|bat|cmd|lnk|ps1|wsf|msi|pif|apk|xapk|aab|dmg))\b",
     re.IGNORECASE,
 )
 _ATTACHMENT_JS_RE = re.compile(
     r"(?<![A-Za-z0-9_./\\-])([A-Za-z0-9_()\-]+\.js)\b",
     re.IGNORECASE,
 )
+_EMAIL_ADDR_RE = re.compile(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})")
+_SPF_RESULT_RE = re.compile(r"\bspf\s*=\s*(pass|fail|softfail|neutral|none|temperror|permerror)\b", re.IGNORECASE)
+_DKIM_RESULT_RE = re.compile(r"\bdkim\s*=\s*(pass|fail|neutral|none|temperror|permerror)\b", re.IGNORECASE)
+_DMARC_RESULT_RE = re.compile(r"\bdmarc\s*=\s*(pass|fail|bestguesspass|none)\b", re.IGNORECASE)
+_RECEIVED_SPF_RE = re.compile(r"^\s*(pass|fail|softfail|neutral|none)\b", re.IGNORECASE)
+_EMBEDDED_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
+_ALNUM_STRIP_RE = re.compile(r"[^a-z0-9]+")
+_ALNUM_WORDS_RE = re.compile(r"[a-z0-9]+")
+_EMAIL_ATTACHMENT_CTX_RE = re.compile(
+    r"\b(?:attach(?:ed|ment)?|invoice|remittance|receipt|statement|filename|open|download|review|scan|document|parcel|shipping)\b",
+    re.IGNORECASE,
+)
+_REPLY_FWD_PREFIX_RE = re.compile(r"^(?:re|fw|fwd)\s*:", re.IGNORECASE)
+_EMAIL_GREETING_RE = re.compile(r"\b(?:dear\s+\w+|kind\s+regards|best\s+regards|sincerely)\b", re.IGNORECASE)
+_AUTH_FAIL_TOKEN_RE = re.compile(r"\b(?:spf|dkim|dmarc)\s*=\s*(?:fail|softfail)\b", re.IGNORECASE)
+_MOBILE_PKG_EXT_RE = re.compile(r"\.(?:apk|xapk|aab)$", re.IGNORECASE)
 _SAFE_JS_NAMES = frozenset({
     "app.js", "charts.js", "chart.js", "react.js", "vue.js", "next.js",
     "node.js", "express.js", "jquery.js", "index.js", "main.js", "bundle.js",
@@ -1114,7 +1172,7 @@ def _parse_address_field(raw: str) -> tuple[str, str, str]:
     addr = addr.strip().lower()
     if "@" not in addr:
         # Fallback regex for malformed display/email strings
-        m = re.search(r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})", raw_clean)
+        m = _EMAIL_ADDR_RE.search(raw_clean)
         if m:
             addr = m.group(1).lower()
             if not disp:
@@ -1134,8 +1192,8 @@ def _parse_auth_results(headers: dict[str, list[str]]) -> tuple[str, str, str]:
     dkim_val = "unknown"
     dmarc_val = "unknown"
 
-    def _pick(pattern: str, source: str) -> str:
-        matches = re.findall(pattern, source, re.IGNORECASE)
+    def _pick(compiled: re.Pattern[str], source: str) -> str:
+        matches = compiled.findall(source)
         if not matches:
             return "unknown"
         lowered = [m.lower() for m in matches]
@@ -1145,13 +1203,13 @@ def _parse_auth_results(headers: dict[str, list[str]]) -> tuple[str, str, str]:
         return lowered[0]
 
     if combined:
-        spf_val = _pick(r"\bspf\s*=\s*(pass|fail|softfail|neutral|none|temperror|permerror)\b", combined)
-        dkim_val = _pick(r"\bdkim\s*=\s*(pass|fail|neutral|none|temperror|permerror)\b", combined)
-        dmarc_val = _pick(r"\bdmarc\s*=\s*(pass|fail|bestguesspass|none)\b", combined)
+        spf_val = _pick(_SPF_RESULT_RE, combined)
+        dkim_val = _pick(_DKIM_RESULT_RE, combined)
+        dmarc_val = _pick(_DMARC_RESULT_RE, combined)
 
     if spf_val == "unknown" and headers.get("received-spf"):
         rec_spf = " ".join(headers["received-spf"])
-        m = re.match(r"^\s*(pass|fail|softfail|neutral|none)\b", rec_spf, re.IGNORECASE)
+        m = _RECEIVED_SPF_RE.match(rec_spf)
         if m:
             spf_val = m.group(1).lower()
 
@@ -1166,7 +1224,7 @@ def _detect_display_name_spoof(display_name: str, from_domain: str) -> tuple[boo
     etld1, _ = _get_etld_plus_one(from_domain)
 
     # Embedded email address inside display name whose domain differs from from_domain
-    embedded_email = re.search(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", display_name)
+    embedded_email = _EMBEDDED_EMAIL_RE.search(display_name)
     if embedded_email:
         emb_dom = embedded_email.group(1).lower()
         emb_etld1, _ = _get_etld_plus_one(emb_dom)
@@ -1174,8 +1232,8 @@ def _detect_display_name_spoof(display_name: str, from_domain: str) -> tuple[boo
             return True, f"Display name embeds '{embedded_email.group(0)}' while actual sender domain is '{from_domain}'."
 
     # Brand claim inside display name
-    norm_disp = re.sub(r"[^a-z0-9]+", "", _normalize_confusables(display_name))
-    disp_words = set(re.findall(r"[a-z0-9]+", _normalize_confusables(display_name)))
+    norm_disp = _ALNUM_STRIP_RE.sub("", _normalize_confusables(display_name))
+    disp_words = set(_ALNUM_WORDS_RE.findall(_normalize_confusables(display_name)))
     for brand, official_doms in BRAND_OFFICIAL_DOMAINS.items():
         if etld1 in official_doms:
             continue
@@ -1194,13 +1252,7 @@ def _find_dangerous_attachments(text: str, subject: str) -> list[tuple[str, int 
     """Find dangerous attachment filenames and their offsets in text (if present)."""
     found: list[tuple[str, int | None, int | None]] = []
     seen_lower: set[str] = set()
-    has_email_ctx = bool(
-        re.search(
-            r"\b(?:attach(?:ed|ment)?|invoice|remittance|receipt|statement|filename|open|download|review|scan|document|parcel|shipping)\b",
-            f"{subject} {text}",
-            re.IGNORECASE,
-        )
-    )
+    has_email_ctx = bool(_EMAIL_ATTACHMENT_CTX_RE.search(f"{subject} {text}"))
 
     def _scan(source: str, keep_offsets: bool) -> None:
         if not source:
@@ -1282,15 +1334,18 @@ def analyze_email_headers(text: str, sender: str = "", reply_to: str = "", subje
     reply_to_mismatch = bool(from_etld1 and reply_etld1 and from_etld1 != reply_etld1)
     display_name_spoof, spoof_reason = _detect_display_name_spoof(from_display_name, from_domain)
 
+    has_desktop_dangerous_attachment = any(
+        not _MOBILE_PKG_EXT_RE.search(name) for name in dangerous_attachments
+    )
     is_email_like = bool(
         headers
-        or sender
-        or reply_to
+        or ("@" in sender)
+        or ("@" in reply_to)
         or subject
-        or dangerous_attachments
-        or re.search(r"^(?:re|fw|fwd)\s*:", text.lstrip(), re.IGNORECASE)
+        or has_desktop_dangerous_attachment
+        or _REPLY_FWD_PREFIX_RE.search(text.lstrip())
         or (
-            re.search(r"\b(?:dear\s+\w+|kind\s+regards|best\s+regards|sincerely)\b", text, re.IGNORECASE)
+            _EMAIL_GREETING_RE.search(text)
             and ("@" in text or "invoice" in text.lower() or "wire" in text.lower())
         )
     )
@@ -1333,7 +1388,7 @@ def analyze_email_headers(text: str, sender: str = "", reply_to: str = "", subje
             s, e = offsets["authentication-results"]
             chunk = text[s:e]
             matched_sub = False
-            for m in re.finditer(r"\b(?:spf|dkim|dmarc)\s*=\s*(?:fail|softfail)\b", chunk, re.IGNORECASE):
+            for m in _AUTH_FAIL_TOKEN_RE.finditer(chunk):
                 sp = _make_span(text, s + m.start(), s + m.end(), "Auth Failure", sev, reason)
                 if sp:
                     raw_spans.append(sp)
@@ -1506,13 +1561,13 @@ _PROTECTIVE_PATTERNS: list[tuple[re.Pattern[str], str, int]] = [
     (
         re.compile(
             r"\b(?:we|our\s+(?:staff|team|representatives?|agents?|employees?|bank)|"
-            r"[A-Za-z0-9_-]+(?:\s+(?:staff|support|team|bank))?)\s+(?:will|would)\s+never\s+"
-            r"(?:ask|call|text|email|request)(?:\s*,\s*(?:text|email|call))*\s+(?:you\s+)?(?:for\s+)?(?:your\s+)?"
-            r"(?:pin|password|passcode|otp|one[- ]time\s+(?:code|passcode|password)|"
-            r"verification\s+code|cvv|ssn|security\s+code|login\s+details|credentials)[^.!?\n]*",
+            r"[A-Za-z0-9_-]+(?:\s+(?:staff|support|team|bank))?)\s+(?:will\s+)?never\s+"
+            r"(?:ask|asks|call|text|email|request)(?:\s*,\s*(?:text|email|call))*\s+(?:you\s+)?(?:for\s+)?(?:your\s+)?"
+            r"(?:(?:pin|password|passcode|otp|upi\s*pin|one[- ]time\s+(?:code|passcode|password)|"
+            r"verification\s+code|cvv|ssn|security\s+code|login\s+details|credentials)(?:\s*(?:,|/|or)\s*)?)+[^.!?\n]*",
             re.IGNORECASE,
         ),
-        "States that staff will never ask for your PIN, password, or one-time verification code",
+        "States that staff will never ask for your PIN, password, UPI PIN, or one-time verification code",
         14,
     ),
     (
@@ -1527,15 +1582,15 @@ _PROTECTIVE_PATTERNS: list[tuple[re.Pattern[str], str, int]] = [
     ),
     (
         re.compile(
-            r"\b(?:we\s+never\s+ask\s+for\s+(?:your\s+)?(?:pin|password|passcode|otp|code|cvv|ssn)[^.!?\n]*)",
+            r"\b(?:we\s+never\s+ask\s+for\s+(?:your\s+)?(?:(?:pin|password|passcode|otp|upi\s*pin|code|cvv|ssn)(?:\s*(?:,|/|or)\s*)?)+[^.!?\n]*)",
             re.IGNORECASE,
         ),
-        "Explicitly affirms they never request passwords, PINs, or OTP codes",
+        "Explicitly affirms they never request passwords, PINs, UPI PINs, or OTP codes",
         14,
     ),
     (
         re.compile(
-            r"\b(?:do\s+not|don't|never)\s+share\s+(?:this\s+|your\s+)?(?:verification\s+code|otp|code|pin|password|passcode)"
+            r"\b(?:do\s+not|don't|never)\s+share\s+(?:this\s+|your\s+)?(?:verification\s+code|otp|code|upi\s*pin|pin|password|passcode)"
             r"(?:\s+with\s+anyone)?[^.!?\n]*",
             re.IGNORECASE,
         ),
@@ -1545,10 +1600,11 @@ _PROTECTIVE_PATTERNS: list[tuple[re.Pattern[str], str, int]] = [
     (
         re.compile(
             r"\b(?:call\s+the\s+(?:official\s+)?(?:phone\s+)?number\s+on\s+the\s+back\s+of\s+(?:your\s+)?card|"
-            r"log\s*(?:in|on)\s+directly\s+(?:through|via)\s+(?:our|the)\s+official\s+(?:app|website))\b[^.!?\n]*",
+            r"log\s*(?:in|on)\s+directly\s+(?:through|via)\s+(?:our|the)\s+official\s+(?:app|website)|"
+            r"if\s+not\s+done\s+by\s+you,?\s+(?:call|report|dial)\s+\d{4,12})\b[^.!?\n]*",
             re.IGNORECASE,
         ),
-        "Advises independent verification via the number on the back of your card or official app",
+        "Advises independent verification via the number on the back of your card or official helpline",
         10,
     ),
     (
@@ -1566,7 +1622,11 @@ _REVERSE_PSYCH_THREAT_RE = re.compile(
     r"ultraviewer|quick\s+assist|remote\s+access|screen\s*share|wire\s+transfer|"
     r"send\s+(?:bitcoin|btc|usdt|crypto)|seed\s+phrase|recovery\s+phrase|"
     r"click\s+(?:here|the\s+link\s+below)\s+to\s+(?:verify|login|confirm|unlock)|"
-    r"reply\s+with\s+your\s+(?:password|pin|otp|ssn))\b",
+    r"reply\s+with\s+your\s+(?:password|pin|otp|ssn)|"
+    r"(?:enter|type|share)\s+(?:your\s+)?upi\s*pin|upi\s*pin\s+(?:dale|daale)|"
+    r"scan\s+(?:this\s+|the\s+)?qr\s+(?:code\s+)?to\s+(?:receive|claim)|"
+    r"digital\s+arrest|bijli\s+kat)\b|"
+    r"(?<![A-Za-z0-9_./\\-])[A-Za-z0-9_()\-]+\.(?:apk|xapk|aab|dmg)\b",
     re.IGNORECASE,
 )
 
@@ -1580,7 +1640,9 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
                 r"final\s+(?:notice|warning|reminder)|last\s+chance|expires?\s+(?:today|tonight|in\s+\d+|soon)|"
                 r"before\s+midnight|right\s+away|without\s+delay|must\s+(?:respond|verify|act)\s+(?:now|today|immediately)|"
                 r"time[- ]sensitive|limited[- ]time\s+only|deadline\s+(?:is\s+)?today|"
-                r"(?:verify|confirm|update|click|respond|act|pay)\s+(?:now|today|immediately|asap|right\s+away))\b",
+                r"(?:verify|confirm|update|click|respond|act|pay)\s+(?:now|today|immediately|asap|right\s+away)|"
+                r"turant|abhi\s+kare|jaldi\s+kare|aakhiri\s+mauka|aaj\s+(?:raat\s+)?(?:9[:.]?30|10[:.]?00|tak)|"
+                r"tonight\s+at\s+\d{1,2}[:.]?\d{0,2}\s*(?:pm|am)?)\b",
                 re.IGNORECASE,
             ),
             42,
@@ -1590,7 +1652,7 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
         ),
         (
             re.compile(
-                r"\b(?:asap|hurry|don't\s+wait|do\s+not\s+delay|today\s+only|immediately)\b",
+                r"\b(?:asap|hurry|don't\s+wait|do\s+not\s+delay|today\s+only|immediately|turant|abhi)\b",
                 re.IGNORECASE,
             ),
             24,
@@ -1607,13 +1669,17 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
                 r"fbi|department\s+of\s+justice|hmrc|law\s+enforcement|police\s+department|"
                 r"microsoft\s+(?:support|security)|apple\s+(?:support|security)|geek\s+squad|"
                 r"norton\s+support|mcafee\s+support|fraud\s+(?:department|prevention\s+team)|"
-                r"compliance\s+department|customs\s+(?:agency|office)|court\s+order)\b",
+                r"compliance\s+department|customs\s+(?:agency|office)|court\s+order|"
+                r"cbi\s*(?:officer|headquarters|mumbai|delhi)?|ncb|narcotics\s+(?:control\s+bureau|department)|"
+                r"mumbai\s+customs|delhi\s+police|cyber\s+(?:crime|cell|police)|enforcement\s+directorate|"
+                r"trai|rbi\s+(?:officer|department|safe\s+custody)|electricity\s+(?:board|officer|department)|"
+                r"bijli\s+vibhag|rto\s+(?:officer|e-?challan|challan)|parivahan)\b",
                 re.IGNORECASE,
             ),
             48,
             "Authority Impersonation",
             "high",
-            "Invokes a government agency, bank security desk, or tech support authority to command obedience.",
+            "Invokes a government agency, bank security desk, law enforcement, or utility authority to command obedience.",
         ),
         (
             re.compile(
@@ -1630,20 +1696,26 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
     "fear_coercion": [
         (
             re.compile(
-                r"\b(?:arrest\s+warrant|legal\s+action|criminal\s+charges|lawsuit|prosecution|"
-                r"subpoena|seized|warrant\s+issued|your\s+(?:computer|device|pc)\s+(?:is|has\s+been)\s+(?:infected|hacked|compromised)|"
+                r"\b(?:arrest\s+warrant|digital\s+arrest|legal\s+action|criminal\s+charges|lawsuit|prosecution|"
+                r"subpoena|seized|warrant\s+issued|money\s+laundering\s+(?:case|investigation)|"
+                r"aadhaar\s+(?:linked|parcel|seized|misused)|parcel\s+(?:with|containing)\s+(?:drugs|mdma|contraband)|"
+                r"your\s+(?:computer|device|pc)\s+(?:is|has\s+been)\s+(?:infected|hacked|compromised)|"
                 r"virus\s+(?:detected|alert)|malware\s+detected|trojan\s+detected|"
-                r"permanently\s+(?:closed|suspended|terminated|locked|disabled))\b",
+                r"permanently\s+(?:closed|suspended|terminated|locked|disabled)|"
+                r"electricity\s+(?:power\s+)?(?:will\s+be\s+)?(?:disconnected|cut\s+off)|"
+                r"power\s+(?:will\s+be\s+)?disconnected|bijli\s+kat(?:\s+jayeg[ai]|\s+di\s+jayegi)?)\b",
                 re.IGNORECASE,
             ),
             55,
             "Fear / Coercion Threat",
             "critical",
-            "Uses threats of arrest, lawsuits, malware infection, or permanent lockout to induce panic.",
+            "Uses threats of digital arrest, criminal charges, utility shutoff, malware, or permanent lockout to induce panic.",
         ),
         (
             re.compile(
-                r"\b(?:account\s+(?:is\s+|was\s+|has\s+been\s+|will\s+be\s+|may\s+be\s+|could\s+be\s+|might\s+be\s+)?(?:suspended|locked|frozen|restricted|deactivated|closed|compromised)|"
+                r"\b(?:account\s+(?:is\s+|was\s+|has\s+been\s+|will\s+be\s+|may\s+be\s+|could\s+be\s+|might\s+be\s+)?(?:suspended|locked|frozen|restricted|deactivated|closed|compromised|blocked)|"
+                r"(?:block|band)\s+ho\s+jayeg[ai]|pan\s*(?:kyc)?\s+(?:expired|blocked|suspended|pending)|"
+                r"kyc\s+(?:update|not\s+updated|expired|pending|blocked)|sim\s+(?:will\s+be\s+)?blocked|"
                 r"(?<!suspect\s)(?<!notice\s)(?<!report\s)(?<!suspected\s)unauthorized\s+(?:login|access|transaction|charge|activity)|"
                 r"suspicious\s+activity\s+detected|data\s+breach|penalty|lose\s+access)\b",
                 re.IGNORECASE,
@@ -1651,7 +1723,7 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
             40,
             "Account Compromise / Lockout Fear",
             "high",
-            "Triggers fear of financial loss or sudden account lockout.",
+            "Triggers fear of financial loss, KYC suspension, or sudden account lockout.",
         ),
     ],
     "lure_greed": [
@@ -1662,18 +1734,20 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
                 r"claim\s+within\s+\d+|crypto\s+airdrop|free\s+(?:airdrop|giveaway|bitcoin|eth|iphone)|"
                 r"brand\s+new\s+iphone(?:\s+\d+)?|double\s+your\s+(?:bitcoin|crypto|money|investment)|"
                 r"guaranteed\s+(?:returns?|profits?|roi)|100%\s+profit|"
-                r"earn\s+\$?\d+(?:,\d+)?\s*(?:per|a)\s*(?:day|hour|week)|whatsapp\s+task|easy\s+money)\b",
+                r"earn\s+[₹$€£]?\d+(?:,\d+)?\s*(?:per|a|daily)?\s*(?:day|hour|week|daily)?|whatsapp\s+task|easy\s+money|"
+                r"ghar\s+baithe(?:\s+(?:roz|har\s+din))?(?:\s+[₹rs.]*\s*\d[\d,]*)?\s*kamay?e|"
+                r"roz\s+[₹rs.]*\s*\d[\d,]+\s*kamay?e|prepaid\s+task|vip\s+task)\b",
                 re.IGNORECASE,
             ),
             55,
             "Financial Lure / Unrealistic Reward",
             "high",
-            "Dangles prizes, guaranteed crypto returns, airdrops, or effortless task payouts.",
+            "Dangles prizes, guaranteed crypto returns, airdrops, or effortless daily task payouts.",
         ),
         (
             re.compile(
                 r"\b(?:unclaimed\s+funds|inheritance|tax\s+refund|cash\s+bonus|exclusive\s+offer|"
-                r"passive\s+income|work\s+from\s+home|risk[- ]free|free\s+gift)\b",
+                r"passive\s+income|work\s+from\s+home|risk[- ]free|free\s+gift|lottery\s+jeeta)\b",
                 re.IGNORECASE,
             ),
             34,
@@ -1689,13 +1763,15 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
                 r"keep\s+this\s+(?:strictly\s+)?(?:confidential|secret|between\s+us)|"
                 r"do\s+not\s+hang\s+up|stay\s+on\s+the\s+(?:line|phone)|"
                 r"handle\s+this\s+(?:quietly|discreetly)|tell\s+no\s+one|"
-                r"can(?:'t|not)\s+(?:take\s+calls|talk\s+right\s+now)|only\s+reply\s+(?:here|to\s+this\s+email))\b",
+                r"can(?:'t|not)\s+(?:take\s+calls|talk\s+right\s+now)|only\s+reply\s+(?:here|to\s+this\s+email)|"
+                r"kisi\s+ko\s+(?:mat|na)\s+batay?e|camera\s+on\s+rakhe|"
+                r"(?:stay\s+on|join)\s+(?:skype|whatsapp)\s+video\s+call)\b",
                 re.IGNORECASE,
             ),
             60,
             "Secrecy & Isolation Tactic",
             "critical",
-            "Isolates the target from trusted advisors, banks, or secondary verification channels.",
+            "Isolates the target via video-call surveillance or secrecy demands from trusted advisors and banks.",
         ),
         (
             re.compile(
@@ -1714,28 +1790,33 @@ _SOCIAL_AXIS_RULES: dict[str, list[tuple[re.Pattern[str], int, str, str, str]]] 
                 r"\b(?:anydesk|teamviewer|ultraviewer|quick\s+assist|install\s+remote\s+(?:access|support)|"
                 r"grant\s+remote\s+access|screen\s*share|gift\s*cards?|apple\s+gift\s+card|google\s+play\s+card|"
                 r"steam\s+card|scratch\s+off\s+(?:the\s+)?(?:pin|code)|seed\s+phrase|recovery\s+phrase|"
-                r"12[- ]word\s+phrase|24[- ]word\s+phrase|private\s+key|connect\s+(?:your\s+)?wallet)\b",
+                r"12[- ]word\s+phrase|24[- ]word\s+phrase|private\s+key|connect\s+(?:your\s+)?wallet|"
+                r"upi\s*pin\s+(?:dale|daale)|(?:enter|type|share|input|confirm)\s+(?:your\s+|the\s+)?upi\s*pin|"
+                r"scan\s+(?:this\s+|the\s+)?qr\s+(?:code\s+)?to\s+(?:receive|accept|claim|get)|"
+                r"safe\s+custody\s+account|verification\s+transfer)\b|"
+                r"(?<![A-Za-z0-9_./\\-])([A-Za-z0-9_()\-]+\.(?:apk|xapk|aab|dmg))\b",
                 re.IGNORECASE,
             ),
             65,
-            "High-Risk Payment / Remote-Access Demand",
+            "High-Risk Payment / APK / Remote-Access Demand",
             "critical",
-            "Demands untraceable payment (gift cards/crypto), wallet seed phrases, or remote-desktop control.",
+            "Demands UPI PIN entry to receive money, untraceable payments, sideloaded .apk installers, or remote-desktop control.",
         ),
         (
             re.compile(
-                r"\b(?:enter|provide|send|share|reply\s+with|confirm|verify|submit|read\s+back|update)\s+"
-                r"(?:your\s+|the\s+)?(?:password|passcode|pin|otp|one[- ]time\s+code|verification\s+code|"
+                r"\b(?:enter|provide|send|share|reply\s+with|confirm|verify|submit|read\s+back|update|forward)\s+"
+                r"(?:your\s+|the\s+)?(?:6[- ]digit\s+(?:whatsapp\s+)?(?:registration\s+|verification\s+)?code|"
+                r"password|passcode|upi\s*pin|pin|otp|one[- ]time\s+code|verification\s+code|"
                 r"ssn|social\s+security\s+number|cvv|credit\s+card|card\s+details|bank\s+(?:account|details|login)|"
                 r"routing\s+number|credentials)\b|"
-                r"\b(?:wire\s+transfer|send\s+(?:bitcoin|btc|usdt|crypto)|"
+                r"\b(?:otp\s+batay?e|pin\s+batay?e|wire\s+transfer|send\s+(?:bitcoin|btc|usdt|crypto)|"
                 r"(?:customs|redelivery|clearance|processing|release)\s+fee)\b",
                 re.IGNORECASE,
             ),
             50,
-            "Credential / Fee Harvesting Request",
+            "Credential / Code / Fee Harvesting Request",
             "high",
-            "Solicits sensitive credentials, one-time passcodes, payment info, or advance fees.",
+            "Solicits sensitive credentials, WhatsApp/OTP codes, UPI PINs, payment info, or advance fees.",
         ),
     ],
 }

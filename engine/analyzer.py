@@ -1,8 +1,13 @@
-"""Hybrid scam analysis orchestrator combining ML, forensics, guidance, and optional LLM."""
+"""Hybrid scam analysis orchestrator combining ML, forensics, messaging, guidance, and optional LLM."""
 
 from __future__ import annotations
 
+from bisect import bisect_right
+from collections import OrderedDict
+import copy
 from datetime import datetime, timezone
+import threading
+import time
 from typing import Any
 
 from engine.corpus import CATEGORY_LABELS
@@ -12,7 +17,8 @@ from engine.forensics import (
     analyze_urls,
 )
 from engine.guidance import build_explainable_guidance
-from engine.llm_enricher import enrich_with_llm
+from engine.llm_enricher import enrich_with_llm, is_llm_env_configured
+from engine.messaging_forensics import analyze_messaging_channel
 from engine.ml_classifier import get_classifier
 
 FINDING_SEVERITY_RANK = {
@@ -29,12 +35,58 @@ SPAN_SEVERITY_RANK = {
     "low": 1,
 }
 
-EXPLICIT_CHANNELS = {"message", "url", "email", "offer", "social"}
+EXPLICIT_CHANNELS = {
+    "sms",
+    "whatsapp",
+    "message",
+    "url",
+    "email",
+    "offer",
+    "social",
+}
+
+_ANALYSIS_CACHE_MAXSIZE = 128
+_ANALYSIS_CACHE: OrderedDict[tuple[str, str, str, str, str, str], dict[str, Any]] = (
+    OrderedDict()
+)
+_ANALYSIS_CACHE_LOCK = threading.Lock()
+
+
+def clear_analysis_cache() -> None:
+    """Clear the bounded offline analysis cache (primarily for tests)."""
+    with _ANALYSIS_CACHE_LOCK:
+        _ANALYSIS_CACHE.clear()
+
+
+def _clone_json(obj: Any) -> Any:
+    """Fast recursive copy for JSON-like dicts/lists with deepcopy fallback."""
+    if isinstance(obj, dict):
+        return {k: _clone_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_clone_json(item) for item in obj]
+    if isinstance(obj, (str, int, float, bool)) or obj is None:
+        return obj
+    return copy.deepcopy(obj)
 
 
 def _str_field(payload: dict[str, Any], key: str) -> str:
     val = payload.get(key)
     return val if isinstance(val, str) else ""
+
+
+def _is_offline_cacheable(llm_config: dict[str, Any] | None) -> bool:
+    if llm_config is None:
+        return not is_llm_env_configured()
+    provider = str(llm_config.get("provider") or "auto").strip().lower()
+    if provider == "none":
+        return True
+    if provider == "auto":
+        has_explicit = bool(
+            str(llm_config.get("api_key") or "").strip()
+            or str(llm_config.get("base_url") or "").strip()
+        )
+        return not is_llm_env_configured() and not has_explicit
+    return False
 
 
 def _resolve_analyzed_content(
@@ -75,10 +127,15 @@ def _merge_findings(
     url_report: dict[str, Any],
     email_report: dict[str, Any],
     social_report: dict[str, Any],
+    messaging_report: dict[str, Any] | None = None,
     extra_findings: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     raw_findings: list[dict[str, Any]] = []
-    for source in (url_report, email_report, social_report):
+    sources = [url_report, email_report, social_report]
+    if messaging_report:
+        sources.append(messaging_report)
+
+    for source in sources:
         items = source.get("findings")
         if isinstance(items, list):
             raw_findings.extend(item for item in items if isinstance(item, dict))
@@ -137,13 +194,18 @@ def _merge_spans(
     url_report: dict[str, Any],
     email_report: dict[str, Any],
     social_report: dict[str, Any],
+    messaging_report: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     content_len = len(analyzed_content)
     if content_len == 0:
         return []
 
     candidates: list[dict[str, Any]] = []
-    for source in (url_report, email_report, social_report):
+    sources = [url_report, email_report, social_report]
+    if messaging_report:
+        sources.append(messaging_report)
+
+    for source in sources:
         spans = source.get("spans")
         if not isinstance(spans, list):
             continue
@@ -176,8 +238,7 @@ def _merge_spans(
     if not candidates:
         return []
 
-    # Sort deterministically for priority selection: keep higher-severity spans on overlap,
-    # then longer spans, then earlier start positions.
+    # Priority order: higher severity first, then longer span, then earlier start.
     candidates.sort(
         key=lambda s: (
             -SPAN_SEVERITY_RANK[s["severity"]],
@@ -186,14 +247,21 @@ def _merge_spans(
         )
     )
 
+    acc_starts: list[int] = []
+    acc_ends: list[int] = []
     accepted: list[dict[str, Any]] = []
+
     for cand in candidates:
-        overlaps = any(
-            cand["start"] < acc["end"] and cand["end"] > acc["start"]
-            for acc in accepted
-        )
-        if not overlaps:
-            accepted.append(cand)
+        s = cand["start"]
+        e = cand["end"]
+        idx = bisect_right(acc_starts, s)
+        if idx > 0 and acc_ends[idx - 1] > s:
+            continue
+        if idx < len(acc_starts) and acc_starts[idx] < e:
+            continue
+        acc_starts.insert(idx, s)
+        acc_ends.insert(idx, e)
+        accepted.append(cand)
 
     accepted.sort(
         key=lambda s: (
@@ -209,20 +277,23 @@ def _calibrate_risk_score(
     ml_insights: dict[str, Any],
     url_report: dict[str, Any],
     email_report: dict[str, Any],
+    messaging_report: dict[str, Any],
     social_report: dict[str, Any],
     findings: list[dict[str, Any]],
     content_type: str,
     url_only_input: bool,
-) -> int:
+) -> tuple[int, int]:
     ml_score = float(ml_insights.get("scam_probability", 0.0)) * 100.0
     url_score = float(url_report.get("url_risk_score", 0))
     email_score = float(email_report.get("email_risk_score", 0))
+    messaging_score = float(messaging_report.get("messaging_risk_score", 0))
     social_score = float(social_report.get("social_risk_score", 0))
     protective_adj = float(social_report.get("protective_adjustment", 0))
     protective_signals = social_report.get("protective_signals") or []
 
     has_urls = int(url_report.get("url_count", 0)) > 0 or url_score > 0
     is_email = bool(email_report.get("is_email_like")) or email_score > 0
+    is_messaging = bool(messaging_report.get("is_messaging_like")) or messaging_score > 0
 
     header_summary = email_report.get("header_summary") or {}
     has_email_spoof = bool(
@@ -234,62 +305,106 @@ def _calibrate_risk_score(
         or str(header_summary.get("dmarc", "")).lower() == "fail"
     )
 
+    sender_profile = messaging_report.get("sender_profile") or {}
+    scam_archetypes = messaging_report.get("scam_archetypes") or []
+    apk_mentions = sender_profile.get("apk_mentions") or []
+    has_messaging_danger = bool(
+        messaging_score >= 45
+        or sender_profile.get("sender_spoof_suspected")
+        or apk_mentions
+        or scam_archetypes
+    )
+
     critical_count = sum(1 for f in findings if f.get("severity") == "critical")
     high_count = sum(1 for f in findings if f.get("severity") == "high")
 
-    # Channel-aware weights so silent channels (e.g. email_score=0 on SMS) don't dilute active risk.
-    if url_only_input or (content_type == "url" and not is_email and social_score < 15):
-        w_ml, w_url, w_email, w_social = 0.35, 0.65, 0.0, 0.0
+    if url_only_input or (
+        content_type == "url" and not is_email and not is_messaging and social_score < 15
+    ):
+        w_ml, w_url, w_email, w_msg, w_social = 0.35, 0.65, 0.0, 0.0, 0.0
     else:
-        w_ml = 0.42
-        w_social = 0.28
-        w_url = 0.30 if (has_urls or content_type == "url") else 0.0
-        w_email = 0.30 if (is_email or content_type == "email") else 0.0
+        w_ml = 0.36
+        w_social = 0.24
+        w_url = 0.25 if (has_urls or content_type == "url") else 0.0
+        w_email = 0.25 if (is_email or content_type == "email") else 0.0
+        w_msg = (
+            0.28
+            if (is_messaging or content_type in {"sms", "whatsapp", "message"})
+            else 0.0
+        )
 
-    total_w = w_ml + w_url + w_email + w_social
+    total_w = w_ml + w_url + w_email + w_msg + w_social
     blended = (
         w_ml * ml_score
         + w_url * url_score
         + w_email * email_score
+        + w_msg * messaging_score
         + w_social * social_score
     ) / total_w
 
-    forensic_peak = max(url_score, email_score, social_score)
+    forensic_peak = max(url_score, email_score, messaging_score, social_score)
 
-    # High-confidence forensic triggers ensure clear single-channel scams score >= 60.
     if url_score >= 60:
-        blended = max(blended, 0.72 * url_score + 0.28 * max(ml_score, url_score * 0.8), 64.0)
+        blended = max(
+            blended, 0.72 * url_score + 0.28 * max(ml_score, url_score * 0.8), 64.0
+        )
     if email_score >= 60 or (has_email_spoof and email_score >= 45):
-        blended = max(blended, 0.68 * email_score + 0.32 * max(ml_score, social_score, email_score * 0.8), 64.0)
+        blended = max(
+            blended,
+            0.68 * email_score + 0.32 * max(ml_score, social_score, email_score * 0.8),
+            64.0,
+        )
+    if messaging_score >= 60:
+        blended = max(
+            blended,
+            0.70 * messaging_score
+            + 0.30 * max(ml_score, social_score, messaging_score * 0.8),
+            65.0,
+        )
+    elif messaging_score >= 45 and ml_score >= 60:
+        blended = max(blended, 0.55 * messaging_score + 0.45 * ml_score, 65.0)
+    if apk_mentions:
+        blended = max(blended, 72.0)
     if social_score >= 60:
-        blended = max(blended, 0.66 * social_score + 0.34 * max(ml_score, social_score * 0.8), 62.0)
+        blended = max(
+            blended, 0.66 * social_score + 0.34 * max(ml_score, social_score * 0.8), 62.0
+        )
 
     if critical_count >= 1:
         blended = max(blended, 68.0)
     elif high_count >= 2:
         blended = max(blended, 62.0)
 
-    no_malicious_url_or_email = (
+    no_malicious_channels = (
         url_score < 25
         and email_score < 25
         and not has_email_spoof
+        and not has_messaging_danger
         and critical_count == 0
     )
 
-    if protective_adj < 0 and no_malicious_url_or_email:
-        # Legitimate security warnings ("we will never ask for your PIN/OTP") receive calibration relief.
+    applied_protective = 0
+    if protective_adj < 0 and no_malicious_channels:
+        applied_protective = int(round(protective_adj))
         blended += protective_adj
-        if protective_signals and social_score < 35 and ml_score < 70:
-            blended = min(blended, 28.0)
-    elif forensic_peak < 15 and not findings and not has_email_spoof and ml_score < 72:
-        # Dampen isolated ML uncertainty when every forensic detector is completely clean.
-        blended = min(blended, 0.36 * ml_score + 0.25 * forensic_peak)
+        if protective_signals and social_score < 35 and messaging_score < 25 and ml_score < 70:
+            blended = min(blended, 24.0)
+    elif (
+        forensic_peak < 15
+        and not findings
+        and not has_email_spoof
+        and not has_messaging_danger
+        and ml_score < 72
+    ):
+        blended = min(blended, 0.34 * ml_score + 0.25 * forensic_peak)
     elif ml_score >= 78 and forensic_peak >= 25:
-        blended = max(blended, 0.68 * ml_score + 0.32 * max(forensic_peak, 40.0), 62.0)
+        blended = max(
+            blended, 0.68 * ml_score + 0.32 * max(forensic_peak, 40.0), 62.0
+        )
     elif ml_score >= 88 and not protective_signals:
         blended = max(blended, 0.72 * ml_score + 0.28 * forensic_peak, 62.0)
 
-    return int(round(max(0.0, min(100.0, blended))))
+    return int(round(max(0.0, min(100.0, blended)))), applied_protective
 
 
 def _verdict_from_score(risk_score: int) -> tuple[str, str]:
@@ -307,6 +422,7 @@ def _determine_primary_category(
     ml_insights: dict[str, Any],
     url_report: dict[str, Any],
     email_report: dict[str, Any],
+    messaging_report: dict[str, Any],
     social_report: dict[str, Any],
     content_type: str,
     url_only_input: bool,
@@ -318,6 +434,7 @@ def _determine_primary_category(
     ml_cat = str(ml_insights.get("predicted_category") or "legitimate")
     url_score = int(url_report.get("url_risk_score", 0))
     email_score = int(email_report.get("email_risk_score", 0))
+    messaging_score = int(messaging_report.get("messaging_risk_score", 0))
     social_score = int(social_report.get("social_risk_score", 0))
     radar = social_report.get("tactics_radar") or {}
     header_summary = email_report.get("header_summary") or {}
@@ -329,11 +446,20 @@ def _determine_primary_category(
         or str(header_summary.get("dmarc", "")).lower() == "fail"
     )
 
-    if email_score >= 55 and email_score >= url_score and (email_score >= social_score or has_email_spoof):
+    if (
+        email_score >= 55
+        and email_score >= url_score
+        and (email_score >= social_score or has_email_spoof)
+    ):
         cat = "suspicious_email"
     elif url_only_input or (content_type == "url" and url_score >= 40):
         cat = "fraudulent_website"
-    elif url_score >= 70 and social_score < 25 and email_score < 25:
+    elif (
+        url_score >= 70
+        and social_score < 25
+        and email_score < 25
+        and messaging_score < 40
+    ):
         cat = "fraudulent_website"
     elif ml_cat != "legitimate" and ml_cat in CATEGORY_LABELS:
         cat = ml_cat
@@ -343,6 +469,12 @@ def _determine_primary_category(
         cat = "fraudulent_website"
     elif int(radar.get("lure_greed", 0)) >= 45:
         cat = "fake_offer"
+    elif messaging_score >= 45:
+        archetypes = " ".join(messaging_report.get("scam_archetypes") or []).lower()
+        if "digital arrest" in archetypes or "hijack" in archetypes or social_score >= 55:
+            cat = "social_engineering"
+        else:
+            cat = "phishing_message"
     elif social_score >= 40:
         cat = "social_engineering"
     else:
@@ -356,19 +488,25 @@ def _detect_channel(
     primary_category: str,
     url_only_input: bool,
     email_report: dict[str, Any],
+    messaging_report: dict[str, Any],
     url_report: dict[str, Any],
     analyzed_content: str,
-    raw_sender: str,
     raw_reply_to: str,
     raw_subject: str,
 ) -> str:
     if content_type in EXPLICIT_CHANNELS:
         return content_type
-    if email_report.get("is_email_like") or raw_sender or raw_reply_to or raw_subject:
+    if email_report.get("is_email_like") or raw_reply_to or raw_subject:
         return "email"
+    platform = str(messaging_report.get("detected_platform") or "none")
+    if platform in {"whatsapp", "sms"}:
+        return platform
     if url_only_input or primary_category == "fraudulent_website":
         return "url"
-    if int(url_report.get("url_count", 0)) > 0 and len(analyzed_content.strip().split()) <= 3:
+    if (
+        int(url_report.get("url_count", 0)) > 0
+        and len(analyzed_content.strip().split()) <= 3
+    ):
         return "url"
     if primary_category == "fake_offer":
         return "offer"
@@ -376,6 +514,8 @@ def _detect_channel(
         return "social"
     if primary_category == "suspicious_email":
         return "email"
+    if platform == "chat":
+        return "whatsapp"
     return "message"
 
 
@@ -384,6 +524,7 @@ def _compute_confidence(
     ml_insights: dict[str, Any],
     url_report: dict[str, Any],
     email_report: dict[str, Any],
+    messaging_report: dict[str, Any],
     social_report: dict[str, Any],
 ) -> int:
     ml_prob = float(ml_insights.get("scam_probability", 0.5)) * 100.0
@@ -391,6 +532,7 @@ def _compute_confidence(
         max(
             url_report.get("url_risk_score", 0),
             email_report.get("email_risk_score", 0),
+            messaging_report.get("messaging_risk_score", 0),
             social_report.get("social_risk_score", 0),
         )
     )
@@ -401,7 +543,8 @@ def _compute_confidence(
 
 
 def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
-    """Run full hybrid ML + forensic + guidance + optional LLM analysis."""
+    """Run full hybrid ML + forensic + messaging + guidance + optional LLM analysis."""
+    t0 = time.perf_counter()
     data = payload if isinstance(payload, dict) else {}
 
     raw_content = _str_field(data, "content")
@@ -410,7 +553,34 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
     raw_reply_to = _str_field(data, "reply_to").strip()
     raw_subject = _str_field(data, "subject").strip()
     content_type = _str_field(data, "content_type").strip().lower() or "auto"
-    llm_config = data.get("llm_config") if isinstance(data.get("llm_config"), dict) else None
+    llm_config = (
+        data.get("llm_config") if isinstance(data.get("llm_config"), dict) else None
+    )
+
+    cacheable = _is_offline_cacheable(llm_config)
+    cache_key = (
+        raw_content,
+        content_type,
+        raw_sender,
+        raw_reply_to,
+        raw_subject,
+        raw_url,
+    )
+
+    if cacheable:
+        cached_hit = None
+        with _ANALYSIS_CACHE_LOCK:
+            entry = _ANALYSIS_CACHE.get(cache_key)
+            if entry is not None:
+                _ANALYSIS_CACHE.move_to_end(cache_key)
+                cached_hit = _clone_json(entry)
+        if cached_hit is not None:
+            cached_hit["cached"] = True
+            cached_hit["timestamp"] = (
+                datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            )
+            cached_hit["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
+            return cached_hit
 
     url_only_input = not raw_content.strip() and bool(raw_url)
     analyzed_content = _resolve_analyzed_content(raw_content, raw_url, raw_subject)
@@ -428,15 +598,22 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         reply_to=raw_reply_to,
         subject=raw_subject,
     )
+    messaging_report = analyze_messaging_channel(
+        analyzed_content,
+        sender=raw_sender,
+        content_type=content_type,
+    )
     social_report = analyze_social_engineering(analyzed_content)
 
-    # Initial findings merge so calibration can weigh critical/high triggers.
-    preliminary_findings = _merge_findings(url_report, email_report, social_report)
+    preliminary_findings = _merge_findings(
+        url_report, email_report, social_report, messaging_report=messaging_report
+    )
 
-    risk_score = _calibrate_risk_score(
+    risk_score, applied_protective = _calibrate_risk_score(
         ml_insights=ml_insights,
         url_report=url_report,
         email_report=email_report,
+        messaging_report=messaging_report,
         social_report=social_report,
         findings=preliminary_findings,
         content_type=content_type,
@@ -449,6 +626,7 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         ml_insights=ml_insights,
         url_report=url_report,
         email_report=email_report,
+        messaging_report=messaging_report,
         social_report=social_report,
         content_type=content_type,
         url_only_input=url_only_input,
@@ -462,7 +640,11 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
             for t in (ml_insights.get("top_risk_tokens") or [])[:4]
             if isinstance(t, dict) and t.get("token")
         ]
-        evidence_str = ", ".join(top_tokens) if top_tokens else ml_insights.get("predicted_category_label", "")
+        evidence_str = (
+            ", ".join(top_tokens)
+            if top_tokens
+            else ml_insights.get("predicted_category_label", "")
+        )
         extra_findings.append(
             {
                 "id": "ml_language_pattern_match",
@@ -478,10 +660,18 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         )
 
     findings = _merge_findings(
-        url_report, email_report, social_report, extra_findings=extra_findings
+        url_report,
+        email_report,
+        social_report,
+        messaging_report=messaging_report,
+        extra_findings=extra_findings,
     )
     annotated_spans = _merge_spans(
-        analyzed_content, url_report, email_report, social_report
+        analyzed_content,
+        url_report,
+        email_report,
+        social_report,
+        messaging_report=messaging_report,
     )
 
     detected_channel = _detect_channel(
@@ -489,15 +679,20 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         primary_category=primary_category,
         url_only_input=url_only_input,
         email_report=email_report,
+        messaging_report=messaging_report,
         url_report=url_report,
         analyzed_content=analyzed_content,
-        raw_sender=raw_sender,
         raw_reply_to=raw_reply_to,
         raw_subject=raw_subject,
     )
 
     confidence = _compute_confidence(
-        risk_score, ml_insights, url_report, email_report, social_report
+        risk_score,
+        ml_insights,
+        url_report,
+        email_report,
+        messaging_report,
+        social_report,
     )
 
     guidance_report = build_explainable_guidance(
@@ -508,7 +703,9 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         url_report=url_report,
         email_report=email_report,
         social_report=social_report,
+        messaging_report=messaging_report,
     )
+    knowledge_cards = list(guidance_report.get("knowledge_cards") or [])
 
     forensic_context = {
         "risk_score": risk_score,
@@ -518,6 +715,7 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         "ml_scam_probability": ml_insights.get("scam_probability"),
         "url_risk_score": url_report.get("url_risk_score"),
         "email_risk_score": email_report.get("email_risk_score"),
+        "messaging_risk_score": messaging_report.get("messaging_risk_score"),
         "social_risk_score": social_report.get("social_risk_score"),
         "top_findings": [f.get("title") for f in findings[:5]],
         "protective_signals": social_report.get("protective_signals") or [],
@@ -536,6 +734,21 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         "email_risk_score": int(email_report.get("email_risk_score", 0)),
         "header_summary": dict(email_report.get("header_summary") or {}),
     }
+    messaging_analysis = {
+        "is_messaging_like": bool(messaging_report.get("is_messaging_like", False)),
+        "detected_platform": str(messaging_report.get("detected_platform") or "none"),
+        "messaging_risk_score": int(messaging_report.get("messaging_risk_score", 0)),
+        "sender_profile": dict(messaging_report.get("sender_profile") or {}),
+        "scam_archetypes": list(messaging_report.get("scam_archetypes") or []),
+    }
+    score_breakdown = {
+        "ml_score": int(round(scam_prob * 100.0)),
+        "url_score": int(url_report.get("url_risk_score", 0)),
+        "email_score": int(email_report.get("email_risk_score", 0)),
+        "messaging_score": int(messaging_report.get("messaging_risk_score", 0)),
+        "social_score": int(social_report.get("social_risk_score", 0)),
+        "protective_adjustment": int(applied_protective),
+    }
     guidance = {
         "do_not_actions": list(guidance_report.get("do_not_actions") or []),
         "safe_next_steps": list(guidance_report.get("safe_next_steps") or []),
@@ -543,9 +756,10 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
             guidance_report.get("verification_checklist") or []
         ),
         "damage_control": dict(guidance_report.get("damage_control") or {}),
+        "knowledge_cards": knowledge_cards,
     }
 
-    return {
+    result = {
         "risk_score": risk_score,
         "verdict_tier": verdict_tier,
         "verdict_label": verdict_label,
@@ -562,8 +776,23 @@ def analyze_content(payload: dict[str, Any]) -> dict[str, Any]:
         "tactics_radar": dict(social_report.get("tactics_radar") or {}),
         "url_analysis": url_analysis,
         "email_analysis": email_analysis,
+        "messaging_analysis": messaging_analysis,
+        "score_breakdown": score_breakdown,
         "ml_insights": ml_insights,
         "guidance": guidance,
+        "knowledge_cards": knowledge_cards,
         "llm_analysis": llm_analysis,
+        "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "cached": False,
         "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     }
+
+    if cacheable and not llm_analysis.get("enabled"):
+        snapshot = _clone_json(result)
+        with _ANALYSIS_CACHE_LOCK:
+            _ANALYSIS_CACHE[cache_key] = snapshot
+            _ANALYSIS_CACHE.move_to_end(cache_key)
+            while len(_ANALYSIS_CACHE) > _ANALYSIS_CACHE_MAXSIZE:
+                _ANALYSIS_CACHE.popitem(last=False)
+
+    return result

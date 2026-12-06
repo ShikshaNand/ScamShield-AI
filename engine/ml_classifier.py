@@ -128,7 +128,7 @@ def _normalize_text(text: Any) -> str:
 
 
 def _resolve_prediction(
-    classes: list[str],
+    classes: list[str] | tuple[str, ...],
     probs: np.ndarray,
 ) -> tuple[str, float, float]:
     """Compute (predicted_category, scam_prob, legit_prob) from class probabilities."""
@@ -139,6 +139,20 @@ def _resolve_prediction(
     best_idx = int(np.argmax(probs))
     pred_cat = str(classes[best_idx])
     return pred_cat, scam_prob, legit_prob
+
+
+def _clone_prediction(pred: dict[str, Any]) -> dict[str, Any]:
+    """Return a defensive copy of a prediction dict so cached results stay immutable."""
+    return {
+        "scam_probability": pred["scam_probability"],
+        "legitimate_probability": pred["legitimate_probability"],
+        "predicted_category": pred["predicted_category"],
+        "predicted_category_label": pred["predicted_category_label"],
+        "category_probabilities": dict(pred["category_probabilities"]),
+        "top_risk_tokens": [dict(item) for item in pred["top_risk_tokens"]],
+        "top_safe_tokens": [dict(item) for item in pred["top_safe_tokens"]],
+        "model_name": pred["model_name"],
+    }
 
 
 class ScamMLClassifier:
@@ -260,6 +274,32 @@ class ScamMLClassifier:
         )
         self._pipeline.fit(texts, labels)
 
+        # Pre-slice word vocabulary & class weight matrices once at init for sparse attribution lookup.
+        features: FeatureUnion = self._pipeline.named_steps["features"]
+        clf = self._pipeline.named_steps["clf"]
+        self._word_vec: TfidfVectorizer = dict(features.transformer_list)["word"]
+        self._word_feature_names: tuple[str, ...] = tuple(
+            str(name) for name in self._word_vec.get_feature_names_out()
+        )
+        n_word = len(self._word_feature_names)
+        self._classes: tuple[str, ...] = tuple(str(c) for c in clf.classes_)
+        self._cat_class_indices: dict[str, int] = {
+            cat: self._classes.index(cat) for cat in CATEGORIES
+        }
+        self._legit_idx: int = self._cat_class_indices["legitimate"]
+        self._scam_indices: tuple[int, ...] = tuple(
+            i for i, cat in enumerate(self._classes) if cat != "legitimate"
+        )
+        raw_weights = (
+            clf.coef_[:, :n_word]
+            if hasattr(clf, "coef_")
+            else clf.feature_log_prob_[:, :n_word]
+        )
+        word_weight_matrix = np.asarray(raw_weights, dtype=np.float64)
+        self._legit_word_weights: np.ndarray = word_weight_matrix[self._legit_idx].copy()
+        self._scam_word_matrix: np.ndarray = word_weight_matrix[list(self._scam_indices)].copy()
+        self._cached_predict = lru_cache(maxsize=256)(self._predict_uncached)
+
     @staticmethod
     def _evaluate_on_split(
         estimator: Any,
@@ -316,47 +356,37 @@ class ScamMLClassifier:
         self,
         text: str,
         probs: np.ndarray,
-        classes: list[str],
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        """Compute top positive risk and protective word n-gram contributors for the input text."""
-        features: FeatureUnion = self._pipeline.named_steps["features"]
-        clf = self._pipeline.named_steps["clf"]
-        word_vec: TfidfVectorizer = dict(features.transformer_list)["word"]
-
-        x_word = word_vec.transform([text])
-        nonzero_cols = x_word.nonzero()[1]
+        """Compute top risk and protective word n-gram contributors via sparse column indexing."""
+        x_word = self._word_vec.transform([text])
+        x_word.eliminate_zeros()
+        nonzero_cols = x_word.indices
         if len(nonzero_cols) == 0:
             return [], []
 
-        feature_names = word_vec.get_feature_names_out()
-        n_word = len(feature_names)
-        weight_matrix = (
-            clf.coef_[:, :n_word]
-            if hasattr(clf, "coef_")
-            else clf.feature_log_prob_[:, :n_word]
-        )
-
-        legit_idx = classes.index("legitimate")
-        scam_indices = [i for i, cat in enumerate(classes) if cat != "legitimate"]
-        scam_prob_sum = sum(float(probs[i]) for i in scam_indices)
-
+        scam_probs = np.array([float(probs[i]) for i in self._scam_indices], dtype=np.float64)
+        scam_prob_sum = float(scam_probs.sum())
         if scam_prob_sum > 1e-9:
-            scam_weight_vec = sum(
-                (float(probs[i]) / scam_prob_sum) * weight_matrix[i]
-                for i in scam_indices
-            )
+            scam_weights = scam_probs / scam_prob_sum
         else:
-            scam_weight_vec = np.mean(weight_matrix[scam_indices], axis=0)
+            scam_weights = np.full(
+                len(self._scam_indices),
+                1.0 / max(len(self._scam_indices), 1),
+                dtype=np.float64,
+            )
+
+        # Index only active nonzero columns so full vocabulary arrays are never copied.
+        active_scam_weights = scam_weights @ self._scam_word_matrix[:, nonzero_cols]
+        active_legit_weights = self._legit_word_weights[nonzero_cols]
+        tfidf_vals = x_word.data * _WORD_FEATURE_WEIGHT
+        contribs = tfidf_vals * (active_scam_weights - active_legit_weights)
 
         risk_tokens: list[dict[str, Any]] = []
         safe_tokens: list[dict[str, Any]] = []
 
-        for col_idx in nonzero_cols:
-            tfidf_val = float(x_word[0, col_idx]) * _WORD_FEATURE_WEIGHT
-            delta = float(scam_weight_vec[col_idx] - weight_matrix[legit_idx, col_idx])
-            contrib = tfidf_val * delta
-            token_str = str(feature_names[col_idx])
-
+        for col_idx, contrib_raw in zip(nonzero_cols, contribs):
+            contrib = float(contrib_raw)
+            token_str = self._word_feature_names[int(col_idx)]
             if contrib > 0.001:
                 risk_tokens.append({"token": token_str, "weight": round(contrib, 4)})
             elif contrib < -0.001:
@@ -365,6 +395,33 @@ class ScamMLClassifier:
         risk_tokens.sort(key=lambda item: (-item["weight"], item["token"]))
         safe_tokens.sort(key=lambda item: (-item["weight"], item["token"]))
         return risk_tokens[:8], safe_tokens[:6]
+
+    def _predict_uncached(self, clean_text: str) -> dict[str, Any]:
+        """Compute full ML classification and token attributions for normalized non-empty text."""
+        probs = self._pipeline.predict_proba([clean_text])[0]
+        pred_cat, scam_prob_raw, _ = _resolve_prediction(self._classes, probs)
+        scam_prob = round(scam_prob_raw, 4)
+        legit_prob = round(1.0 - scam_prob, 4)
+
+        category_probabilities = {
+            cat: round(float(probs[self._cat_class_indices[cat]]), 4)
+            for cat in CATEGORIES
+        }
+        top_risk_tokens, top_safe_tokens = self._extract_token_attributions(
+            text=clean_text,
+            probs=probs,
+        )
+
+        return {
+            "scam_probability": scam_prob,
+            "legitimate_probability": legit_prob,
+            "predicted_category": pred_cat,
+            "predicted_category_label": CATEGORY_LABELS[pred_cat],
+            "category_probabilities": category_probabilities,
+            "top_risk_tokens": top_risk_tokens,
+            "top_safe_tokens": top_safe_tokens,
+            "model_name": self.model_name,
+        }
 
     def predict(self, text: str) -> dict[str, Any]:
         """Predict scam probability, category distribution, and token attributions."""
@@ -382,35 +439,7 @@ class ScamMLClassifier:
                 "model_name": self.model_name,
             }
 
-        clf = self._pipeline.named_steps["clf"]
-        classes = [str(c) for c in clf.classes_]
-        probs = self._pipeline.predict_proba([clean_text])[0]
-
-        pred_cat, scam_prob_raw, legit_prob_raw = _resolve_prediction(classes, probs)
-        scam_prob = round(scam_prob_raw, 4)
-        legit_prob = round(1.0 - scam_prob, 4)
-
-        prob_by_cat = {cat: float(probs[classes.index(cat)]) for cat in CATEGORIES}
-        category_probabilities = {
-            cat: round(prob_by_cat[cat], 4) for cat in CATEGORIES
-        }
-
-        top_risk_tokens, top_safe_tokens = self._extract_token_attributions(
-            text=clean_text,
-            probs=probs,
-            classes=classes,
-        )
-
-        return {
-            "scam_probability": scam_prob,
-            "legitimate_probability": legit_prob,
-            "predicted_category": pred_cat,
-            "predicted_category_label": CATEGORY_LABELS[pred_cat],
-            "category_probabilities": category_probabilities,
-            "top_risk_tokens": top_risk_tokens,
-            "top_safe_tokens": top_safe_tokens,
-            "model_name": self.model_name,
-        }
+        return _clone_prediction(self._cached_predict(clean_text))
 
     def get_model_card(self) -> dict[str, Any]:
         """Return validation benchmarks, corpus stats, and model comparison metadata."""
