@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScamShield AI — Cyber-Forensic Scam &amp; Social-Engineering Analyzer</title>
+  <meta
+    name="description"
+    content="Explainable hybrid AI cyber-forensic analyzer for phishing messages, spoofed emails, fraudulent URLs, fake offers, and social-engineering threats."
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("scamshield_theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {
+        // Ignore storage errors
+      }
+    })();
+  </script>
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="app-backdrop" aria-hidden="true"></div>
+
+  <!-- Top Navigation & Telemetry Header -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-cluster">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+            <path
+              d="M18 3L5 8.5V16.8C5 24.9 10.55 32.15 18 34C25.45 32.15 31 24.9 31 16.8V8.5L18 3Z"
+              stroke="currentColor"
+              stroke-width="2"
+              fill="currentColor"
+              fill-opacity="0.12"
+            />
+            <circle cx="18" cy="17.5" r="5.5" stroke="currentColor" stroke-width="1.8" />
+            <path d="M18 12V9M18 26V23M12.5 17.5H9.5M26.5 17.5H23.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <circle cx="18" cy="17.5" r="2" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>ScamShield AI</h1>
+            <span class="brand-version-pill">Hybrid Forensics v1.0</span>
+          </div>
+          <p class="brand-subtitle">Explainable Cyber-Forensic Scam, Phishing &amp; Social-Engineering Analyzer</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div id="healthStatusPill" class="status-pill status-pill--checking" title="Backend forensic engine health">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="healthStatusText">Checking Engine...</span>
+        </div>
+
+        <button type="button" id="openHistoryBtn" class="btn btn-ghost" aria-haspopup="dialog" aria-controls="historyModal">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <path d="M10 5V10L13.5 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M4.2 10A5.8 5.8 0 1 1 6 14.2M4 10H1.8M4 10L5.5 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>History</span>
+          <span id="historyCountBadge" class="count-badge">0</span>
+        </button>
+
+        <button type="button" id="openModelCardBtn" class="btn btn-ghost" aria-haspopup="dialog" aria-controls="modelCardModal">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <rect x="3" y="3" width="14" height="14" rx="2.5" stroke="currentColor" stroke-width="1.7" />
+            <path d="M6.5 13V10M10 13V7M13.5 13V9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <span>Model Card</span>
+        </button>
+
+        <button type="button" id="openSettingsBtn" class="btn btn-ghost" aria-haspopup="dialog" aria-controls="llmSettingsModal">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.7" />
+            <path
+              d="M10 2.5V4.3M10 15.7V17.5M17.5 10H15.7M4.3 10H2.5M15.3 4.7L14 6M6 14L4.7 15.3M15.3 15.3L14 14M6 6L4.7 4.7"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>LLM Settings</span>
+          <span id="llmActiveDot" class="mini-dot hidden" aria-hidden="true"></span>
+        </button>
+
+        <button type="button" id="themeToggleBtn" class="btn btn-outline" aria-label="Toggle color theme" title="Switch Light / Dark Theme">
+          <span id="themeToggleIcon" aria-hidden="true">☀</span>
+          <span id="themeToggleLabel">Light</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Responsive Two-Column Workspace -->
+  <main class="workspace-shell">
+    <!-- Left Rail: Input Studio + Sample Threat Library + Quick History -->
+    <aside class="left-rail" aria-label="Threat Input Studio and Sample Library">
+      <section class="panel input-studio-card">
+        <div class="panel-header">
+          <div>
+            <span class="eyebrow">Input Studio</span>
+            <h2>Inspect Suspicious Content</h2>
+          </div>
+          <span id="llmModeChip" class="chip chip-muted">Offline Hybrid</span>
+        </div>
+
+        <!-- Channel Selector Tabs -->
+        <div class="channel-tabs" role="tablist" aria-label="Content channel type">
+          <button type="button" class="channel-tab is-active" role="tab" aria-selected="true" data-channel="auto">Auto-Detect</button>
+          <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="message">Phishing Message</button>
+          <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="url">Website / URL</button>
+          <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="email">Suspicious Email</button>
+          <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="offer">Fake Offer</button>
+          <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="social">Social Engineering</button>
+        </div>
+
+        <form id="analyzeForm" class="analyze-form" novalidate>
+          <!-- Expandable / Contextual Metadata Fields -->
+          <div class="metadata-toggle-row">
+            <button type="button" id="toggleMetadataBtn" class="metadata-toggle-btn" aria-expanded="false" aria-controls="metadataFieldsGroup">
+              <span class="toggle-caret" aria-hidden="true">▸</span>
+              <span>Email / URL Context Metadata</span>
+              <span id="metadataFilledBadge" class="chip chip-accent hidden">Active</span>
+            </button>
+          </div>
+
+          <div id="metadataFieldsGroup" class="metadata-fields hidden">
+            <div class="field-group" id="urlFieldGroup">
+              <label for="urlInput">Suspicious URL <span class="label-hint">(inert analysis only)</span></label>
+              <input
+                type="text"
+                id="urlInput"
+                name="url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="e.g. https://paypa1-security-alert.top/verify"
+              />
+            </div>
+
+            <div class="field-row-2" id="emailFieldsGroup">
+              <div class="field-group">
+                <label for="senderInput">Sender / From</label>
+                <input
+                  type="text"
+                  id="senderInput"
+                  name="sender"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="CEO Support &lt;ceo@gmail.com&gt;"
+                />
+              </div>
+              <div class="field-group">
+                <label for="replyToInput">Reply-To</label>
+                <input
+                  type="text"
+                  id="replyToInput"
+                  name="reply_to"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="wire-desk@protonmail.com"
+                />
+              </div>
+            </div>
+
+            <div class="field-group" id="subjectFieldGroup">
+              <label for="subjectInput">Subject Line</label>
+              <input
+                type="text"
+                id="subjectInput"
+                name="subject"
+                autocomplete="off"
+                placeholder="URGENT: Wire Transfer Confirmation Required"
+              />
+            </div>
+          </div>
+
+          <!-- Main Content Textarea -->
+          <div class="field-group">
+            <div class="label-split">
+              <label for="contentInput">Message, Email Body / Headers, Offer, or URL</label>
+              <span id="charCountLabel" class="char-counter">0 chars</span>
+            </div>
+            <textarea
+              id="contentInput"
+              name="content"
+              rows="8"
+              placeholder="Paste a suspicious SMS, WhatsApp/Telegram message, raw RFC-822 email headers &amp; body, fake job/giveaway offer, or website link to run a full cyber-forensic scan..."
+            ></textarea>
+          </div>
+
+          <!-- Inline Error Alert -->
+          <div id="analyzeErrorAlert" class="error-alert hidden" role="alert" aria-live="polite">
+            <span class="error-icon" aria-hidden="true">!</span>
+            <span id="analyzeErrorMessage"></span>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="form-actions">
+            <button type="submit" id="analyzeSubmitBtn" class="btn btn-primary btn-analyze">
+              <span id="analyzeSpinner" class="spinner hidden" aria-hidden="true"></span>
+              <span id="analyzeBtnText">Analyze Threat</span>
+            </button>
+            <button type="button" id="clearFormBtn" class="btn btn-outline">Clear</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Sample Threat Library -->
+      <section class="panel samples-card">
+        <div class="panel-header">
+          <div>
+            <span class="eyebrow">1-Click Scenarios</span>
+            <h3>Sample Threat Library</h3>
+          </div>
+          <span class="chip chip-muted" id="sampleCountChip">Loading...</span>
+        </div>
+        <p class="panel-caption">Click any scenario to load fields and run an instant forensic scan.</p>
+        <div id="sampleLibraryList" class="sample-chip-grid" aria-live="polite">
+          <div class="sample-skeleton">Loading curated scenarios...</div>
+        </div>
+      </section>
+
+      <!-- Compact Recent Scan History Preview -->
+      <section class="panel sidebar-history-card">
+        <div class="panel-header">
+          <div>
+            <span class="eyebrow">Local Browser Memory</span>
+            <h3>Recent Scans</h3>
+          </div>
+          <button type="button" id="clearHistorySidebarBtn" class="link-btn hidden">Clear All</button>
+        </div>
+        <div id="sidebarHistoryList" class="sidebar-history-list">
+          <p class="empty-muted">No scans yet. Completed analyses appear here for 1-click reload.</p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Stage: Welcome Hero OR Explainable Forensic Results Dashboard -->
+    <section class="results-stage" aria-live="polite">
+      <!-- Empty / Hero Welcome State -->
+      <div id="welcomeHeroState" class="panel welcome-hero">
+        <div class="hero-top">
+          <span class="hero-badge">4-Layer Explainable Cyber-Forensic Pipeline</span>
+          <h2>Inspect Every Signal Before You Click, Reply, or Pay</h2>
+          <p class="hero-lead">
+            ScamShield AI fuses a dual-granularity TF-IDF machine learning classifier with deterministic URL homoglyph analysis,
+            RFC-822 email header forensics, and a 6-axis psychological manipulation radar — all locally and privately.
+          </p>
+        </div>
+
+        <div class="hero-pillars-grid">
+          <article class="pillar-card">
+            <div class="pillar-index">01</div>
+            <h3>Interactive X-Ray Highlighter</h3>
+            <p>Highlights exact suspicious spans in context with severity tags and hover/click forensic reasoning.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-index">02</div>
+            <h3>URL &amp; Brand Spoof Forensics</h3>
+            <p>Detects Punycode, Unicode homoglyphs, leet typosquats, raw IPs, risky TLDs, and anchor mismatches safely as inert text.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-index">03</div>
+            <h3>Email Header &amp; BEC Anatomy</h3>
+            <p>Parses SPF, DKIM, DMARC, From vs. Reply-To mismatches, display-name spoofing, and dangerous attachments.</p>
+          </article>
+          <article class="pillar-card">
+            <div class="pillar-index">04</div>
+            <h3>6-Axis Tactics &amp; Triage Wizard</h3>
+            <p>Maps urgency, fear, authority, lure, secrecy, and credential harvesting alongside an interactive recovery checklist.</p>
+          </article>
+        </div>
+
+        <div class="hero-quick-hint">
+          <strong>Quick Start:</strong> Select any scenario in the <strong>Sample Threat Library</strong> on the left or paste suspicious content and press <strong>Analyze Threat</strong>.
+        </div>
+      </div>
+
+      <!-- Results Dashboard (Hidden until first result) -->
+      <div id="resultsDashboard" class="results-dashboard hidden">
+        <!-- 1. Verdict Hero Banner -->
+        <section id="verdictHeroBanner" class="panel verdict-hero" data-tier="safe">
+          <div class="verdict-gauge-wrap">
+            <div id="riskGaugeMount" class="risk-gauge-mount" aria-label="Overall risk score gauge"></div>
+          </div>
+
+          <div class="verdict-main">
+            <div class="verdict-top-badges">
+              <span id="verdictTierBadge" class="tier-badge">LOW RISK</span>
+              <span id="confidencePill" class="meta-pill">Confidence: 0%</span>
+              <span id="detectedChannelPill" class="meta-pill">Channel: Auto</span>
+              <span id="primaryCategoryPill" class="meta-pill">Category: Legitimate</span>
+            </div>
+
+            <h2 id="verdictLabelHeading" class="verdict-heading">Low Risk — Likely Safe</h2>
+            <p id="executiveSummaryText" class="executive-summary"></p>
+
+            <div class="verdict-footer-bar">
+              <span id="analysisTimestamp" class="timestamp-text">Analyzed: --</span>
+              <div class="verdict-actions">
+                <button type="button" id="copyReportBtn" class="btn btn-outline btn-sm">
+                  <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true">
+                    <rect x="7" y="7" width="9" height="10" rx="1.5" stroke="currentColor" stroke-width="1.6" />
+                    <path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3H5.5A1.5 1.5 0 0 0 4 4.5V12.5A1.5 1.5 0 0 0 5.5 14H7" stroke="currentColor" stroke-width="1.6" />
+                  </svg>
+                  <span id="copyReportBtnLabel">Copy Safety Report</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Optional LLM Semantic Enrichment Banner -->
+        <section id="llmAnalysisCard" class="panel llm-banner hidden">
+          <div class="llm-banner-head">
+            <div class="llm-title-wrap">
+              <span class="chip chip-accent">Live LLM Semantic Enrichment</span>
+              <span id="llmProviderModelText" class="mono-meta"></span>
+            </div>
+          </div>
+          <p id="llmSummaryText" class="llm-summary"></p>
+          <ul id="llmNuanceList" class="nuance-list"></ul>
+        </section>
+
+        <!-- 2. Why Risky & Protective Signals -->
+        <div class="two-up-grid">
+          <section class="panel drivers-card">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Key Drivers</span>
+                <h3>Why This Appears Risky</h3>
+              </div>
+            </div>
+            <ul id="whyRiskyList" class="bullet-list"></ul>
+          </section>
+
+          <section id="protectiveSignalsCard" class="panel protective-card hidden">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Verified Safety Indicators</span>
+                <h3>Protective Signals</h3>
+              </div>
+              <span class="chip chip-safe">Protective</span>
+            </div>
+            <ul id="protectiveSignalsList" class="bullet-list bullet-list--safe"></ul>
+          </section>
+        </div>
+
+        <!-- 3. Interactive X-Ray Evidence Highlighter -->
+        <section class="panel xray-card">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Inline Token Forensics</span>
+              <h3>Interactive X-Ray Evidence Highlighter</h3>
+            </div>
+            <div class="xray-legend">
+              <span class="legend-pill legend-critical">Critical</span>
+              <span class="legend-pill legend-high">High</span>
+              <span class="legend-pill legend-medium">Medium</span>
+              <span id="xraySpanCountChip" class="chip chip-muted">0 spans</span>
+            </div>
+          </div>
+
+          <div id="xrayContentBox" class="xray-content-box" tabindex="0" aria-label="Analyzed text with highlighted forensic evidence spans"></div>
+
+          <div id="evidenceInspectorBar" class="evidence-inspector-bar" aria-live="polite">
+            <span id="inspectorBadge" class="inspector-badge">X-Ray Ready</span>
+            <strong id="inspectorLabel">Select or hover a highlighted phrase</strong>
+            <span id="inspectorReason" class="inspector-reason">Click or hover over any highlighted phrase above to inspect the exact rule or tactic reason.</span>
+          </div>
+        </section>
+
+        <!-- 4. Psychological Manipulation Radar + ML Classifier Insights -->
+        <div class="two-up-grid">
+          <section class="panel radar-card">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Social-Engineering Vector</span>
+                <h3>6-Axis Psychological Manipulation Radar</h3>
+              </div>
+            </div>
+            <div id="tacticsRadarMount" class="radar-mount"></div>
+            <div id="tacticsNumericGrid" class="tactics-numeric-grid"></div>
+          </section>
+
+          <section class="panel ml-card">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Supervised Classifier</span>
+                <h3>ML Model Insights &amp; Token Attribution</h3>
+              </div>
+              <span id="mlModelNameChip" class="chip chip-muted">--</span>
+            </div>
+
+            <div class="ml-prob-strip">
+              <div class="prob-labels">
+                <span>Scam Probability: <strong id="mlScamProbText">0%</strong></span>
+                <span>Legitimate: <strong id="mlLegitProbText">0%</strong></span>
+              </div>
+              <div class="prob-bar-track" aria-hidden="true">
+                <div id="mlScamProbBar" class="prob-bar-scam" style="width: 0%;"></div>
+              </div>
+              <div class="ml-predicted-cat">
+                Predicted Class: <strong id="mlPredictedCatText">--</strong>
+              </div>
+            </div>
+
+            <div class="token-columns">
+              <div>
+                <h4 class="mini-heading text-risk">Top Risk Tokens</h4>
+                <div id="topRiskTokensList" class="token-bar-list"></div>
+              </div>
+              <div>
+                <h4 class="mini-heading text-safe">Top Safe Tokens</h4>
+                <div id="topSafeTokensList" class="token-bar-list"></div>
+              </div>
+            </div>
+
+            <div class="cat-probs-wrap">
+              <h4 class="mini-heading">Category Probability Distribution</h4>
+              <div id="categoryProbsList" class="cat-probs-list"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 5. Forensic Findings Cards -->
+        <section class="panel findings-card">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Rule &amp; Heuristic Evidence</span>
+              <h3>Forensic Findings</h3>
+            </div>
+            <span id="findingsCountChip" class="chip chip-muted">0 findings</span>
+          </div>
+          <div id="findingsGrid" class="findings-grid"></div>
+        </section>
+
+        <!-- 6. URL & Email Anatomy Inspector -->
+        <section class="panel anatomy-card">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Technical Telemetry</span>
+              <h3>URL &amp; Email Header Anatomy Inspector</h3>
+            </div>
+            <div class="anatomy-summary-pills">
+              <span id="urlRiskSummaryChip" class="chip chip-muted">URLs: 0</span>
+              <span id="emailRiskSummaryChip" class="chip chip-muted">Email: N/A</span>
+            </div>
+          </div>
+
+          <div class="two-up-grid anatomy-grid">
+            <!-- URL Anatomy -->
+            <div class="anatomy-subpanel">
+              <h4 class="subpanel-title">Extracted URLs <span class="inert-note">(Inert Code Only — Never Clickable)</span></h4>
+              <div id="urlAnatomyBody" class="url-anatomy-body"></div>
+            </div>
+
+            <!-- Email Header Anatomy -->
+            <div class="anatomy-subpanel">
+              <h4 class="subpanel-title">RFC-822 Email Header &amp; Auth Forensics</h4>
+              <div id="emailAnatomyBody" class="email-anatomy-body"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. Actionable Guidance & Recovery Triage Wizard -->
+        <section class="panel guidance-card">
+          <div class="panel-header">
+            <div>
+              <span class="eyebrow">Defensive Playbook</span>
+              <h3>Actionable Guidance &amp; Verification</h3>
+            </div>
+          </div>
+
+          <div class="two-up-grid guidance-dos-donts">
+            <div class="guidance-box guidance-box--dont">
+              <h4 class="guidance-box-title">Do NOT Do These</h4>
+              <ul id="doNotActionsList" class="guidance-list"></ul>
+            </div>
+            <div class="guidance-box guidance-box--do">
+              <h4 class="guidance-box-title">Safe Next Steps</h4>
+              <ul id="safeNextStepsList" class="guidance-list"></ul>
+            </div>
+          </div>
+
+          <!-- Interactive Verification Checklist -->
+          <div class="checklist-section">
+            <div class="checklist-header">
+              <h4>Interactive Verification Checklist</h4>
+              <span id="checklistProgressBadge" class="chip chip-muted">0 / 0 completed</span>
+            </div>
+            <div id="verificationChecklistContainer" class="verification-checklist"></div>
+          </div>
+
+          <!-- Already Interacted? Instant Recovery Triage 5-Tab Wizard -->
+          <div class="triage-section">
+            <div class="triage-header">
+              <div>
+                <span class="eyebrow">Incident Response</span>
+                <h4>Already Interacted? Instant Recovery Triage</h4>
+              </div>
+            </div>
+
+            <div class="triage-tabs" role="tablist" aria-label="Interaction recovery scenario">
+              <button type="button" class="triage-tab is-active" role="tab" aria-selected="true" data-triage="viewed_only">Viewed Only</button>
+              <button type="button" class="triage-tab" role="tab" aria-selected="false" data-triage="clicked_link">Clicked Link</button>
+              <button type="button" class="triage-tab" role="tab" aria-selected="false" data-triage="entered_credentials">Entered Credentials</button>
+              <button type="button" class="triage-tab" role="tab" aria-selected="false" data-triage="shared_otp_or_paid">Shared OTP / Paid</button>
+              <button type="button" class="triage-tab" role="tab" aria-selected="false" data-triage="installed_remote_app">Installed Remote App</button>
+            </div>
+
+            <div id="triagePanelBody" class="triage-panel-body" role="tabpanel"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: Scan History -->
+  <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">LocalStorage Archive</span>
+          <h3 id="historyModalTitle">Scan History</h3>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" id="clearHistoryModalBtn" class="btn btn-outline btn-sm">Clear History</button>
+          <button type="button" class="modal-close-btn" data-close-modal="historyModal" aria-label="Close Scan History">&times;</button>
+        </div>
+      </div>
+      <div id="historyModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: AI Engine Model Card -->
+  <div id="modelCardModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modelCardModalTitle">
+    <div class="modal-dialog modal-dialog--wide">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">Evaluation Telemetry</span>
+          <h3 id="modelCardModalTitle">AI Engine Model Card</h3>
+        </div>
+        <button type="button" class="modal-close-btn" data-close-modal="modelCardModal" aria-label="Close Model Card">&times;</button>
+      </div>
+      <div id="modelCardModalBody" class="modal-body">
+        <p class="empty-muted">Loading validation metrics...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Optional Live LLM Settings -->
+  <div id="llmSettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="llmSettingsModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">Optional Semantic Layer</span>
+          <h3 id="llmSettingsModalTitle">Live LLM Enrichment Settings</h3>
+        </div>
+        <button type="button" class="modal-close-btn" data-close-modal="llmSettingsModal" aria-label="Close LLM Settings">&times;</button>
+      </div>
+      <form id="llmSettingsForm" class="modal-body">
+        <p class="settings-note">
+          ScamShield runs 100% locally using deterministic forensics and TF-IDF ML by default. Optionally enable a live LLM to add nuanced semantic commentary. Credentials stay strictly in your browser's <code>sessionStorage</code>.
+        </p>
+        <div id="envKeyNotice" class="env-notice hidden">
+          Server environment LLM key detected. Choose <strong>Auto (Server Env)</strong> or configure custom overrides below.
+        </div>
+
+        <div class="field-group">
+          <label for="llmProviderSelect">LLM Provider</label>
+          <select id="llmProviderSelect" name="provider">
+            <option value="none">None — Offline Local Hybrid Only</option>
+            <option value="auto">Auto — Use Server Environment Key if Configured</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI</option>
+            <option value="ollama">Local Ollama</option>
+          </select>
+        </div>
+
+        <div class="field-group" id="llmApiKeyGroup">
+          <label for="llmApiKeyInput">API Key <span class="label-hint">(sessionStorage only, optional)</span></label>
+          <input type="password" id="llmApiKeyInput" name="api_key" autocomplete="off" placeholder="Leave blank to use server env or Ollama" />
+        </div>
+
+        <div class="field-group" id="llmModelGroup">
+          <label for="llmModelInput">Model Name <span class="label-hint">(optional override)</span></label>
+          <input type="text" id="llmModelInput" name="model" autocomplete="off" placeholder="e.g. gemini-2.5-flash, gpt-4o-mini, llama3.2" />
+        </div>
+
+        <div class="field-group" id="llmBaseUrlGroup">
+          <label for="llmBaseUrlInput">Base URL <span class="label-hint">(for Ollama or compatible endpoint)</span></label>
+          <input type="text" id="llmBaseUrlInput" name="base_url" autocomplete="off" placeholder="http://127.0.0.1:11434" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="resetLlmSettingsBtn" class="btn btn-outline">Reset to Offline</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</body>
+</html>
